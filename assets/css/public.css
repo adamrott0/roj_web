@@ -1,0 +1,302 @@
+/* ==========================================================================
+   Veřejné stránky (Hero, Úvod, Letní tábor, Fotogalerie, 404)
+   ========================================================================== */
+
+/* Hero banner */
+.hero {
+  position: relative;
+  width: 100vw;
+  height: min(50vh, 36rem);
+  margin: -2rem 0 3rem calc(50% - 50vw);
+  overflow: hidden;
+  background: var(--forest);
+}
+.hero picture, .hero img { display: block; width: 100%; height: 100%; }
+.hero img { object-fit: cover; object-position: center; filter: saturate(.85); }
+.hero h1 {
+  position: absolute;
+  z-index: 1;
+  inset: auto 2rem 2rem;
+  margin: 0;
+  color: var(--white);
+  font-size: clamp(2.2rem, 6vw, 5rem);
+  line-height: 1;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, .35);
+}
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  /* Plynulý přechod: dole pod textem tmavší, nahoře fotka zůstane jasná */
+  background: linear-gradient(
+    to top,
+    rgba(15, 23, 19, 0.72) 0%,
+    rgba(15, 23, 19, 0.35) 35%,
+    transparent 60%
+  );
+  pointer-events: none;
+}
+
+@media (max-width: 44rem) {
+  .hero {
+    height: 35vh;
+    min-height: 12rem;
+    max-height: 22rem;
+    margin-top: -1rem;
+    margin-bottom: 2rem;
+  }
+  .hero h1 { inset: auto 1rem 1.2rem; }
+}
+
+/* ==========================================================================
+   Úvodní stránka (Nejbližší akce, O nás, Kalendář, Partneři)
+   ========================================================================== */
+.next-event {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  max-width: 64rem;
+  margin: 0 auto 2rem;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  background: var(--moss);
+}
+.next-event__eyebrow {
+  margin: 0;
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: .08em;
+}
+.next-event h2 { margin: .25rem 0 0; font-size: clamp(1.25rem, 3vw, 2rem); }
+.next-event__date { white-space: nowrap; display: inline-block; }
+.next-event__sep { opacity: .6; margin: 0 .25rem; }
+.next-event__link { flex: 0 0 auto; color: var(--forest); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.next-event__link span { display: inline-block; margin-left: .35rem; font-size: 1.3em; transition: transform .2s ease; }
+
+.about-section ul li,
+.camp-text-justify {
+  text-align: justify;
+  text-justify: inter-word;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+}
+
+.calendar-section { max-width: 64rem; }
+.calendar-section h2 { text-align: center; }
+.calendar-section iframe { min-height: 28rem; }
+
+.brand-image-link { display: block; width: 11rem; height: 11rem; margin: 1.5rem auto; }
+.brand-image-link picture, .brand-image-link img { display: block; width: 100%; height: 100%; }
+.brand-image-link img { object-fit: contain; }
+
+.supporters-section { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem; }
+.supporter-group { min-width: 0; }
+.supporter-group h2 { text-align: center; }
+.supporter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem;
+  justify-items: center;
+  align-items: center;
+}
+.supporter-grid .brand-image-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 11rem;
+  height: 5.5rem;
+}
+.supporter-grid .brand-image-link img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+@media (max-width: 44rem) {
+  .next-event { display: block; }
+  .next-event__link { display: inline-block; margin-top: .9rem; }
+  .supporters-section { grid-template-columns: 1fr; gap: 1rem; }
+}
+
+/* ==========================================================================
+   Letní tábor
+   ========================================================================== */
+[data-page="camp"] main { padding-bottom: 2rem; }
+[data-page="camp"] main section { margin-bottom: 1.25rem; }
+[data-page="camp"] main h1 { margin-top: .8rem; margin-bottom: .5rem; }
+[data-page="camp"] .camp-info-title { text-align: center; }
+[data-page="camp"] .camp-download { display: block; width: fit-content; margin: .6rem auto; }
+[data-page="camp"] main hr { margin: 1rem auto; }
+[data-page="camp"] main p { margin-top: .4rem; margin-bottom: .4rem; }
+
+/* ==========================================================================
+   Fotogalerie
+   ========================================================================== */
+.galerie-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  max-width: 72rem;
+  margin: 0 auto;
+}
+.album-karta {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: inherit;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  text-decoration: none;
+  transition: transform .2s ease, box-shadow .2s ease;
+}
+.album-karta:hover, .album-karta:focus-visible {
+  color: inherit;
+  transform: translateY(-4px);
+  box-shadow: 0 .75rem 1.5rem rgba(23, 35, 31, .14);
+}
+.album-nahled { overflow: hidden; background: var(--moss); }
+.album-nahled img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; }
+.album-obsah { padding: 16px; }
+.album-nadpis { margin: 0; color: var(--ink); font-size: 1.15rem; line-height: 1.25; }
+.album-popis {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: .5rem 0 0;
+  color: var(--muted);
+  font-size: .9rem;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.galerie-grid--error { display: block; padding: 2rem; color: #a3362f; text-align: center; }
+.rajce-albums-view {
+  display: block !important;
+  width: 100%;
+  margin: 0 0 3rem;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.rajce-albums-view tbody { display: block !important; }
+.rajce-albums-view-item {
+  display: grid !important;
+  grid-template-columns: 10rem minmax(0, 1fr);
+  align-items: stretch;
+  margin-bottom: 1rem;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.rajce-albums-view-item td { display: block !important; width: 100% !important; padding: 0 1rem 1rem; border: 0; }
+.rajce-albums-view-item td:first-child { padding: 0; }
+.rajce-albums-view-item td:last-child { flex: 1; }
+.rajce-album-photo a { width: 10rem !important; height: 7rem !important; border-radius: 0; background-position: center; background-size: cover; }
+.rajce-album-name a { color: var(--forest); font-size: 1.1rem; font-weight: 600; }
+.rajce-album-meta, .rajce-album-description { color: var(--muted); font-size: .9rem; }
+
+@media (max-width: 54rem) {
+  .galerie-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 44rem) {
+  .galerie-grid { grid-template-columns: 1fr; }
+  .rajce-albums-view tbody { display: block !important; }
+  .rajce-albums-view, .rajce-albums-view tbody, .rajce-albums-view tr, .rajce-albums-view td { width: 100% !important; }
+  .rajce-albums-view-item { display: block !important; }
+  .rajce-albums-view-item td { border: 0; border-radius: 0 !important; padding: .5rem 1rem; }
+  .rajce-albums-view-item td:first-child { padding-top: 1rem; }
+  .rajce-albums-view-item td:last-child { padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
+  .rajce-album-photo a { width: 100% !important; height: 9rem !important; }
+}
+
+/* ==========================================================================
+   Chybová stránka 404
+   ========================================================================== */
+[data-page="404"] main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 3rem 0;
+}
+.error-page {
+  width: 100%;
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: 2.25rem 1.75rem;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  box-shadow: 0 .5rem 1.75rem rgba(23, 35, 31, .06);
+}
+.error-page__code {
+  margin: 0;
+  font-size: clamp(3.5rem, 12vw, 6rem);
+  font-weight: 600;
+  color: var(--forest);
+  line-height: 1;
+  letter-spacing: .04em;
+}
+.error-page__title {
+  margin: .85rem 0 .6rem;
+  font-size: clamp(1.4rem, 4vw, 2.05rem);
+  color: var(--ink);
+}
+.error-page__text {
+  margin: 0 auto 1.65rem;
+  color: var(--muted);
+  font-size: 1.02rem;
+  line-height: 1.6;
+}
+.error-page__cta {
+  padding: .75rem 1.5rem;
+}
+.error-page__nav {
+  margin-top: 2rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.error-page__nav-label {
+  margin: 0 0 .85rem;
+  font-size: .88rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.error-page__links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .55rem;
+}
+.error-page__pill {
+  display: inline-flex;
+  align-items: center;
+  padding: .42rem .9rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--forest);
+  font-size: .9rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.error-page__pill:hover,
+.error-page__pill:focus-visible {
+  background: var(--moss);
+  border-color: var(--forest);
+  color: var(--forest);
+}
+
+@media (max-width: 44rem) {
+  [data-page="404"] main { padding: 1.5rem 0 2.5rem; }
+  .error-page { padding: 1.65rem 1.1rem; }
+}

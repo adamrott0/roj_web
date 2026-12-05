@@ -16,21 +16,31 @@
   <link rel="icon" type="image/png" href="assets/img/shared/logo.png?v=1">
   <link rel="apple-touch-icon" href="assets/img/shared/icon-192.png">
   <link rel="manifest" href="site.webmanifest">
-  <link rel="stylesheet" href="assets/css/style.css">
+  <link rel="stylesheet" href="assets/css/base.css">
+  <link rel="stylesheet" href="assets/css/public.css">
 </head>
 <body data-page="404">
   <div data-component="header"></div>
-  <main style="display:flex; align-items:center; justify-content:center; text-align:center; padding: 4rem 1rem;">
-    <div style="max-width:36rem; margin:0 auto;">
-      <p style="font-size: clamp(3.5rem, 12vw, 6.5rem); font-weight:700; color:var(--forest); margin:0; line-height:1;">404</p>
-      <h1 style="margin:1rem 0 .5rem; font-size:clamp(1.5rem, 4vw, 2.2rem);">Ups! Tady nic není</h1>
-      <p style="color:var(--muted); font-size:1.1rem; line-height:1.6; margin-bottom:2rem;">
-        Stránka, kterou hledáte, neexistuje, byla přesunuta nebo jste zadali neplatnou adresu.
+  <main>
+    <section class="error-page" aria-labelledby="error-page-title">
+      <p class="error-page__code">404</p>
+      <h1 id="error-page-title" class="error-page__title">Tuhle stránku jsme nenašli</h1>
+      <p class="error-page__text">
+        Vypadá to, že stránka byla přesunutá, smazaná, nebo je v adrese malý překlep.
+        Nevadí, z rozcestníku níž se dostaneš zpátky raz dva.
       </p>
-      <a href="./" class="btn" style="display:inline-block; padding:.75rem 1.5rem; text-decoration:none;">
-        Zpět na hlavní stránku
-      </a>
-    </div>
+      <a href="./" class="btn error-page__cta">Zpět na hlavní stránku</a>
+
+      <nav class="error-page__nav" aria-label="Rychlý rozcestník">
+        <p class="error-page__nav-label">Kam můžeš pokračovat:</p>
+        <div class="error-page__links">
+          <a href="akce/" class="error-page__pill">Akce</a>
+          <a href="letni-tabor/" class="error-page__pill">Letní tábor</a>
+          <a href="kontakt/" class="error-page__pill">Vedení a kontakt</a>
+          <a href="fotogalerie/" class="error-page__pill">Fotogalerie</a>
+        </div>
+      </nav>
+    </section>
   </main>
   <div data-component="footer"></div>
 

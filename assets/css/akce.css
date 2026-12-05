@@ -1,0 +1,200 @@
+/* ==========================================================================
+   Sekce Akce (karty akcí, akordeony, dropdown menu)
+   ========================================================================== */
+
+.events-table { max-width: 64rem; margin: 2rem auto 0; border-top: 1px solid var(--line); }
+.event-row {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1.4fr) minmax(8rem, .8fr) minmax(12rem, 1.2fr) auto;
+  gap: 1rem;
+  align-items: center;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.event-row__title { font-weight: 600; }
+.event-row__contact { color: var(--muted); font-size: .95rem; }
+.event-row__contact a { display: block; }
+.event-row__button {
+  justify-self: end;
+  padding: .55rem .8rem;
+  border: 1px solid var(--forest);
+  border-radius: .2rem;
+  color: var(--white);
+  background: var(--forest);
+  font: inherit;
+  cursor: pointer;
+}
+.event-row__button:hover, .event-row__button:focus-visible { background: var(--accent); border-color: var(--accent); }
+
+.events-section { max-width: 64rem; }
+.events-heading { margin-top: 1.5rem; padding-bottom: .6rem; border-bottom: 2px solid var(--forest); }
+.events-list { display: grid; gap: .75rem; }
+.event-card { position: relative; overflow: visible; background: var(--white); border: 1px solid var(--line); border-radius: .5rem; }
+.event-card__body {
+  position: relative;
+  overflow: visible;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.2rem 1rem;
+  padding: .65rem 1rem;
+}
+.event-card__title { margin: 0; color: var(--ink); font-size: 1.5rem; overflow-wrap: anywhere; }
+.event-card__details { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; grid-column: 1; }
+.event-card__date { color: var(--muted); font-size: .95rem; }
+.event-card__contact { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+.event-card__actions {
+  position: relative;
+  overflow: visible;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  justify-content: flex-end;
+}
+.event-card__button {
+  padding: .5rem .85rem;
+  border: 1px solid var(--forest);
+  border-radius: .25rem;
+  color: var(--white);
+  background: var(--forest);
+  font: inherit;
+  font-size: .95rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+  white-space: nowrap;
+}
+.event-card__button:hover, .event-card__button:focus-visible { border-color: var(--accent); background: var(--accent); color: var(--white); }
+
+/* Tlačítko se třemi tečkami na kartě akce */
+.event-card__more { position: relative; display: inline-flex; align-items: center; }
+.btn-more-dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--forest);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.btn-more-dots:hover,
+.btn-more-dots:focus-visible {
+  background: var(--moss);
+  color: var(--forest);
+}
+.event-card:has(.event-card__dropdown:not([hidden])),
+.event-card:focus-within {
+  z-index: 25;
+}
+.event-card__dropdown {
+  position: absolute;
+  top: calc(100% + .35rem);
+  right: 0;
+  z-index: 50;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+  box-shadow: 0 .5rem 1.5rem rgba(0, 0, 0, .2);
+  min-width: 12rem;
+  overflow: visible;
+  padding: .35rem 0;
+}
+.event-card__dropdown[hidden] { display: none; }
+.event-card__dropdown-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  padding: .5rem .85rem;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: .88rem;
+  font-weight: 500;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background .12s ease;
+}
+.event-card__dropdown-item:hover,
+.event-card__dropdown-item:focus-visible {
+  background: var(--moss);
+  color: var(--forest);
+}
+
+/* Sekce akcí jako rozbalovací akordeon */
+details.events-group {
+  margin-bottom: 2rem;
+}
+details.events-group summary.events-group__header {
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  user-select: none;
+  margin-top: 1.5rem;
+  padding-bottom: .6rem;
+  border-bottom: 2px solid var(--forest);
+}
+details.events-group summary.events-group__header::-webkit-details-marker {
+  display: none;
+}
+details.events-group summary.events-group__header:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+details.events-group .events-heading {
+  margin: 0;
+  padding: 0;
+  border-bottom: none;
+  color: var(--forest);
+  font-size: clamp(1.4rem, 3.5vw, 1.85rem);
+}
+.events-group__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--moss);
+  color: var(--forest);
+  transition: transform .25s ease, background .15s ease;
+  flex-shrink: 0;
+}
+summary.events-group__header:hover .events-group__icon {
+  background: #d4e2d8;
+}
+details.events-group[open] .events-group__icon {
+  transform: rotate(180deg);
+}
+.events-group__content {
+  margin-top: 1.25rem;
+}
+
+@media (max-width: 54rem) {
+  .event-row { grid-template-columns: 1fr 1fr; }
+  .event-row__contact { grid-column: 1 / 2; }
+  .event-row__button { grid-column: 2; grid-row: 1 / span 2; }
+}
+
+@media (max-width: 44rem) {
+  .event-row { display: block; }
+  .event-row > * { margin-top: .35rem; }
+  .event-row__button { margin-top: .75rem; }
+  .event-card__body { display: block; padding: .7rem .8rem; }
+  .event-card__date { display: block; margin-top: .25rem; }
+  .event-card__details { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; margin-top: .25rem; }
+  .event-card__actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .65rem; }
+  .event-card__actions .event-card__button { flex: 1 1 auto; text-align: center; }
+}

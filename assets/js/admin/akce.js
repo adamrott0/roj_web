@@ -1,0 +1,394 @@
+import { db, getCollectionName } from "../firebase-config.js";
+import {
+  collection, doc, getDocs, addDoc, updateDoc, deleteDoc, query, orderBy, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import {
+  escapeHtml, formatDateRange, formatTimestamp, formatPhoneNumber
+} from "../utils.js";
+import { openModal, closeModal } from "../lightbox.js";
+import { state, getAdminDisplayName, getAdminDisplayFullName } from "./stav.js";
+import { confirmAction, openItemDetailModal } from "./dialogy.js";
+import { uploadFlyer, safeDeleteStorageFile } from "./obrazky.js";
+import { logAction } from "./historie.js";
+
+/**
+ * Sekce Akce (CRUD, nahrávání lístečků, mobilní karty a detail).
+ */
+
+let editingEvent = null;
+
+let eventsList = null;
+let countAkce = null;
+let eventModal = null;
+let eventForm = null;
+let eventModalTitle = null;
+let eventSubmitBtn = null;
+let eventFormStatus = null;
+
+let evNameInput = null;
+let evDateStartInput = null;
+let evDateEndInput = null;
+let evMailInput = null;
+let evPhoneInput = null;
+let evFlyerInput = null;
+let currentFlyerBox = null;
+let currentFlyerLink = null;
+let evRemoveFlyerCheckbox = null;
+let evHideCheckbox = null;
+
+export async function loadEvents() {
+  if (!eventsList) return;
+  eventsList.textContent = "Načítám akce…";
+  try {
+    const q = query(collection(db, getCollectionName("akce")), orderBy("dateStart", "desc"));
+    const snapshot = await getDocs(q);
+    state.cachedEvents = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (countAkce) countAkce.textContent = state.cachedEvents.length;
+    renderEvents();
+  } catch (err) {
+    console.error(err);
+    eventsList.textContent = "Chyba při načítání akcí: " + err.message;
+  }
+}
+
+export function renderEvents() {
+  if (!eventsList) return;
+  if (!state.cachedEvents.length) {
+    eventsList.innerHTML = `<p class="meta" style="padding:.75rem 1rem; margin:0;">Zatím nejsou přidané žádné akce.</p>`;
+    return;
+  }
+
+  const rowsHtml = state.cachedEvents.map((ev) => {
+    const thumbHtml = ev.flyerUrl
+      ? `<img src="${escapeHtml(ev.flyerUrl)}" alt="" class="admin-thumb" data-preview-img="${escapeHtml(ev.flyerUrl)}" loading="lazy" title="Kliknutím zobrazíte lísteček">`
+      : `<div class="admin-thumb admin-thumb--empty" title="Bez lístečku"><span>–</span></div>`;
+
+    return `
+      <tr>
+        <td style="width: 3.5rem;">
+          ${thumbHtml}
+        </td>
+        <td>
+          <div class="admin-cell-main">
+            <strong>${escapeHtml(ev.name)}</strong>
+            ${ev.hide ? `<span class="badge-hidden">Skryto</span>` : ""}
+          </div>
+        </td>
+        <td>
+          <span class="admin-cell-main" style="white-space: nowrap;">${formatDateRange(ev.dateStart, ev.dateEnd)}</span>
+        </td>
+        <td>
+          ${ev.mail ? `<div class="admin-cell-main"><a href="mailto:${escapeHtml(ev.mail)}">${escapeHtml(ev.mail)}</a></div>` : ""}
+          ${ev.phone ? `<div class="admin-cell-sub"><a href="tel:${escapeHtml(ev.phone.replace(/\s+/g, ""))}">${escapeHtml(ev.phone)}</a></div>` : (!ev.mail ? `<span class="meta">–</span>` : "")}
+        </td>
+        <td class="admin-table-actions">
+          <button type="button" class="btn secondary btn-sm" data-edit-event="${ev.id}">Upravit</button>
+          <button type="button" class="btn danger btn-sm" data-delete-event="${ev.id}">Smazat</button>
+        </td>
+        <td style="white-space: nowrap;">
+          <div class="admin-cell-main" title="${escapeHtml(ev.updatedBy || "")}">${escapeHtml(getAdminDisplayName(ev.updatedBy))}</div>
+          <div class="admin-cell-sub">${formatTimestamp(ev.updatedAt)}</div>
+        </td>
+      </tr>
+    `;
+  }).join("");
+
+  const mobileCardsHtml = state.cachedEvents.map((ev) => {
+    const thumbHtml = ev.flyerUrl
+      ? `<img src="${escapeHtml(ev.flyerUrl)}" alt="" class="admin-thumb" data-preview-img="${escapeHtml(ev.flyerUrl)}" loading="lazy" title="Kliknutím zobrazíte lísteček">`
+      : `<div class="admin-thumb admin-thumb--empty" title="Bez lístečku"><span>–</span></div>`;
+
+    return `
+      <article class="admin-mobile-card">
+        <div class="admin-mobile-card__top">
+          ${thumbHtml}
+          <div class="admin-mobile-card__info">
+            <div class="admin-mobile-card__title">
+              ${escapeHtml(ev.name)}${ev.hide ? `<span class="badge-hidden">Skryto</span>` : ""}
+            </div>
+            <div class="admin-mobile-card__sub">${formatDateRange(ev.dateStart, ev.dateEnd)}</div>
+          </div>
+        </div>
+        <div class="admin-mobile-card__actions">
+          <button type="button" class="btn secondary btn-sm" data-detail-event="${ev.id}">Detail</button>
+          <button type="button" class="btn secondary btn-sm" data-edit-event="${ev.id}">Upravit</button>
+          <button type="button" class="btn danger btn-sm" data-delete-event="${ev.id}">Smazat</button>
+        </div>
+      </article>
+    `;
+  }).join("");
+
+  eventsList.innerHTML = `
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead>
+          <tr>
+            <th style="width: 3.5rem;">Lísteček</th>
+            <th>Název akce</th>
+            <th>Termín</th>
+            <th>Kontakt</th>
+            <th class="admin-table-actions">Akce</th>
+            <th>Poslední úprava</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml}
+        </tbody>
+      </table>
+    </div>
+    <div class="admin-mobile-list">
+      ${mobileCardsHtml}
+    </div>
+  `;
+}
+
+async function confirmAndDeleteEvent(ev) {
+  const ok = await confirmAction(
+    `Smazat akci „${ev.name}“?`,
+    "Smazáním se odstraní záznam akce i nahraný lísteček. Tuto operaci nelze vrátit zpět."
+  );
+  if (!ok) return;
+  await deleteEvent(ev);
+}
+
+function openEventDetail(ev) {
+  const mediaHtml = ev.flyerUrl
+    ? `<div class="admin-detail-media">
+         <img src="${escapeHtml(ev.flyerUrl)}" alt="Lísteček akce" class="admin-detail-thumb" data-preview-img="${escapeHtml(ev.flyerUrl)}" title="Kliknutím zvětšíte">
+       </div>`
+    : "";
+
+  const mailHtml = ev.mail
+    ? `<a href="mailto:${escapeHtml(ev.mail)}">${escapeHtml(ev.mail)}</a>`
+    : '<span class="meta">–</span>';
+  const phoneHtml = ev.phone
+    ? `<a href="tel:${escapeHtml(ev.phone.replace(/\s+/g, ""))}">${escapeHtml(ev.phone)}</a>`
+    : '<span class="meta">–</span>';
+  const visibilityHtml = ev.hide
+    ? '<span class="badge-hidden" style="margin-left:0;">Skryto na webu</span>'
+    : "Zobrazeno na webu";
+  const editedByHtml = ev.updatedBy
+    ? `${escapeHtml(getAdminDisplayFullName(ev.updatedBy))} · ${formatTimestamp(ev.updatedAt)}`
+    : '<span class="meta">–</span>';
+
+  const bodyHtml = `
+    ${mediaHtml}
+    <dl class="admin-detail-dl">
+      <dt>Termín</dt>
+      <dd>${formatDateRange(ev.dateStart, ev.dateEnd)}</dd>
+      <dt>Viditelnost</dt>
+      <dd>${visibilityHtml}</dd>
+      <dt>E-mail</dt>
+      <dd>${mailHtml}</dd>
+      <dt>Telefon</dt>
+      <dd>${phoneHtml}</dd>
+      <dt>Lísteček</dt>
+      <dd>${ev.flyerUrl ? "Nahrán (kliknutím na obrázek zvětšíte)" : "Nenahrán"}</dd>
+      <dt>Poslední úprava</dt>
+      <dd>${editedByHtml}</dd>
+    </dl>
+  `;
+
+  openItemDetailModal({
+    title: ev.name || "Detail akce",
+    bodyHtml,
+    onEdit: () => startEditEvent(ev),
+    onDelete: () => confirmAndDeleteEvent(ev)
+  });
+}
+
+function startEditEvent(ev) {
+  editingEvent = ev;
+  eventModalTitle.textContent = `Úprava akce: ${ev.name}`;
+  eventSubmitBtn.textContent = "Uložit změny";
+
+  evNameInput.value = ev.name || "";
+  evDateStartInput.value = ev.dateStart || "";
+  evDateEndInput.value = ev.dateEnd || "";
+  evMailInput.value = ev.mail || "";
+  if (evPhoneInput) evPhoneInput.value = ev.phone || "";
+  evFlyerInput.value = "";
+  if (evRemoveFlyerCheckbox) evRemoveFlyerCheckbox.checked = false;
+  if (evHideCheckbox) evHideCheckbox.checked = Boolean(ev.hide);
+
+  if (ev.flyerUrl) {
+    currentFlyerLink.href = ev.flyerUrl;
+    currentFlyerLink.dataset.previewImg = ev.flyerUrl;
+    currentFlyerBox.hidden = false;
+  } else {
+    currentFlyerBox.hidden = true;
+  }
+
+  setEventStatus("");
+  openModal(eventModal);
+  evNameInput?.focus();
+}
+
+function resetEventForm() {
+  editingEvent = null;
+  eventForm?.reset();
+  eventModalTitle.textContent = "Přidat novou akci";
+  eventSubmitBtn.textContent = "Uložit akci";
+  currentFlyerBox.hidden = true;
+  if (evHideCheckbox) evHideCheckbox.checked = false;
+  setEventStatus("");
+}
+
+async function handleEventSubmit(e) {
+  e.preventDefault();
+
+  if (evDateEndInput.value && evDateEndInput.value < evDateStartInput.value) {
+    setEventStatus("Datum konce akce nesmí být dřívější než datum začátku.", true);
+    evDateEndInput.focus();
+    return;
+  }
+
+  setEventStatus("Ukládám…");
+  eventSubmitBtn.disabled = true;
+
+  try {
+    let flyerUrl = editingEvent?.flyerUrl || "";
+    let flyerPath = editingEvent?.flyerPath || "";
+    const oldPath = editingEvent?.flyerPath || "";
+    const newFile = evFlyerInput.files[0];
+
+    if (newFile) {
+      setEventStatus("Optimalizuji a nahrávám lísteček…");
+      const uploaded = await uploadFlyer(newFile);
+      flyerUrl = uploaded.url;
+      flyerPath = uploaded.path;
+      if (oldPath) await safeDeleteStorageFile(oldPath);
+    } else if (editingEvent && evRemoveFlyerCheckbox.checked) {
+      if (oldPath) await safeDeleteStorageFile(oldPath);
+      flyerUrl = "";
+      flyerPath = "";
+    }
+
+    const payload = {
+      name: evNameInput.value.trim(),
+      dateStart: evDateStartInput.value,
+      dateEnd: evDateEndInput.value || "",
+      mail: evMailInput.value.trim(),
+      phone: evPhoneInput ? evPhoneInput.value.trim() : "",
+      flyerUrl,
+      flyerPath,
+      hide: Boolean(evHideCheckbox.checked),
+      updatedBy: state.currentUser.email,
+      updatedAt: serverTimestamp()
+    };
+
+    if (editingEvent) {
+      const changes = [];
+      if ((editingEvent.name || "") !== payload.name) {
+        changes.push(`Název: „${editingEvent.name || "–"}“ → „${payload.name}“`);
+      }
+      const oldDates = formatDateRange(editingEvent.dateStart, editingEvent.dateEnd);
+      const newDates = formatDateRange(payload.dateStart, payload.dateEnd);
+      if (oldDates !== newDates) {
+        changes.push(`Termín: ${oldDates} → ${newDates}`);
+      }
+      if ((editingEvent.mail || "") !== payload.mail) {
+        changes.push(`E-mail: „${editingEvent.mail || "–"}“ → „${payload.mail || "–"}“`);
+      }
+      if ((editingEvent.phone || "") !== payload.phone) {
+        changes.push(`Telefon: „${editingEvent.phone || "–"}“ → „${payload.phone || "–"}“`);
+      }
+      if (newFile) {
+        changes.push("Lísteček: nahrán nový obrázek");
+      } else if (evRemoveFlyerCheckbox.checked && editingEvent.flyerUrl) {
+        changes.push("Lísteček: odstraněn obrázek");
+      }
+      if (Boolean(editingEvent.hide) !== payload.hide) {
+        changes.push(payload.hide ? "Viditelnost: skryto na webu" : "Viditelnost: zobrazeno na webu");
+      }
+
+      await updateDoc(doc(db, getCollectionName("akce"), editingEvent.id), payload);
+      const summary = changes.length > 0 ? changes.join("; ") : "Úprava údajů akce";
+      logAction("update", "akce", payload.name, summary, changes);
+    } else {
+      await addDoc(collection(db, getCollectionName("akce")), payload);
+      logAction("create", "akce", payload.name, `Termín: ${formatDateRange(payload.dateStart, payload.dateEnd)}`, []);
+    }
+
+    closeModal(eventModal);
+    resetEventForm();
+    await loadEvents();
+  } catch (err) {
+    console.error(err);
+    setEventStatus("Chyba při ukládání: " + err.message, true);
+  } finally {
+    eventSubmitBtn.disabled = false;
+  }
+}
+
+async function deleteEvent(ev) {
+  try {
+    if (ev.flyerPath) await safeDeleteStorageFile(ev.flyerPath);
+    await deleteDoc(doc(db, getCollectionName("akce"), ev.id));
+    logAction("delete", "akce", ev.name, `Termín: ${formatDateRange(ev.dateStart, ev.dateEnd)}`, []);
+    if (editingEvent?.id === ev.id) {
+      closeModal(eventModal);
+      resetEventForm();
+    }
+    await loadEvents();
+  } catch (err) {
+    alert("Nepodařilo se smazat akci: " + err.message);
+  }
+}
+
+function setEventStatus(msg, isError = false) {
+  if (!eventFormStatus) return;
+  eventFormStatus.textContent = msg;
+  eventFormStatus.classList.toggle("error", isError);
+}
+
+export function initEvents() {
+  eventsList = document.getElementById("events-list");
+  countAkce = document.getElementById("count-akce");
+  eventModal = document.getElementById("event-modal");
+  eventForm = document.getElementById("event-form");
+  eventModalTitle = document.getElementById("event-modal-title");
+  eventSubmitBtn = document.getElementById("event-submit-btn");
+  eventFormStatus = document.getElementById("event-form-status");
+
+  evNameInput = document.getElementById("ev-name");
+  evDateStartInput = document.getElementById("ev-date-start");
+  evDateEndInput = document.getElementById("ev-date-end");
+  evMailInput = document.getElementById("ev-mail");
+  evPhoneInput = document.getElementById("ev-phone");
+  evFlyerInput = document.getElementById("ev-flyer");
+  currentFlyerBox = document.getElementById("current-flyer-box");
+  currentFlyerLink = document.getElementById("current-flyer-link");
+  evRemoveFlyerCheckbox = document.getElementById("ev-remove-flyer");
+  evHideCheckbox = document.getElementById("ev-hide");
+
+  evPhoneInput?.addEventListener("input", (e) => {
+    e.target.value = formatPhoneNumber(e.target.value);
+  });
+
+  document.getElementById("open-event-modal-btn")?.addEventListener("click", () => {
+    resetEventForm();
+    openModal(eventModal);
+    evNameInput?.focus();
+  });
+  document.getElementById("close-event-modal-btn")?.addEventListener("click", () => closeModal(eventModal));
+  document.getElementById("event-cancel-btn")?.addEventListener("click", () => closeModal(eventModal));
+  eventForm?.addEventListener("submit", handleEventSubmit);
+
+  eventsList?.addEventListener("click", async (e) => {
+    const detailBtn = e.target.closest("[data-detail-event]");
+    const editBtn = e.target.closest("[data-edit-event]");
+    const deleteBtn = e.target.closest("[data-delete-event]");
+
+    if (detailBtn) {
+      const ev = state.cachedEvents.find((x) => x.id === detailBtn.dataset.detailEvent);
+      if (ev) openEventDetail(ev);
+    } else if (editBtn) {
+      const ev = state.cachedEvents.find((x) => x.id === editBtn.dataset.editEvent);
+      if (ev) startEditEvent(ev);
+    } else if (deleteBtn) {
+      const ev = state.cachedEvents.find((x) => x.id === deleteBtn.dataset.deleteEvent);
+      if (ev) await confirmAndDeleteEvent(ev);
+    }
+  });
+}

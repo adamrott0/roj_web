@@ -69,6 +69,8 @@ function createEventCard(event) {
     dotsBtn.type = "button";
     dotsBtn.title = "Možnosti lístečku";
     dotsBtn.setAttribute("aria-label", "Možnosti lístečku");
+    dotsBtn.setAttribute("aria-haspopup", "true");
+    dotsBtn.setAttribute("aria-expanded", "false");
     dotsBtn.innerHTML = `
       <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true">
         <circle cx="12" cy="5" r="2"/>
@@ -93,17 +95,16 @@ function createEventCard(event) {
 
     dlBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      dropdown.hidden = true;
+      closeAllEventDropdowns();
       downloadImage(event.flyerUrl, filename, dlBtn);
     });
 
     dotsBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      // Zavřeme ostatní otevřené dropdowny
-      document.querySelectorAll(".event-card__dropdown").forEach((d) => {
-        if (d !== dropdown) d.hidden = true;
-      });
-      dropdown.hidden = !dropdown.hidden;
+      const willOpen = dropdown.hidden;
+      closeAllEventDropdowns();
+      dropdown.hidden = !willOpen;
+      dotsBtn.setAttribute("aria-expanded", String(willOpen));
     });
 
     dropdown.append(dlBtn);
@@ -117,12 +118,25 @@ function createEventCard(event) {
   return article;
 }
 
-// Zavírání rozbalených dropdownů při kliknutí mimo
+function closeAllEventDropdowns() {
+  document.querySelectorAll(".event-card__dropdown").forEach((d) => {
+    d.hidden = true;
+  });
+  document.querySelectorAll(".btn-more-dots[aria-expanded='true']").forEach((btn) => {
+    btn.setAttribute("aria-expanded", "false");
+  });
+}
+
+// Zavírání rozbalených dropdownů při kliknutí mimo nebo klávesou Escape
 document.addEventListener("click", (e) => {
   if (!e.target.closest(".event-card__more")) {
-    document.querySelectorAll(".event-card__dropdown").forEach((d) => {
-      d.hidden = true;
-    });
+    closeAllEventDropdowns();
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    closeAllEventDropdowns();
   }
 });
 
