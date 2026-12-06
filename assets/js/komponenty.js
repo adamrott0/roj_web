@@ -1,5 +1,6 @@
 import { auth, isTesting } from "./firebase-config.js";
 import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+import { initNightMode } from "./nocni-rezim.js";
 
 const host = window.location.hostname;
 const path = window.location.pathname;
@@ -111,6 +112,7 @@ function setupStickyHeader() {
 }
 
 async function initializeComponents() {
+  initNightMode();
   try {
     await Promise.all([
       loadComponent("[data-component=header]", "components/header.html"),
@@ -124,6 +126,7 @@ async function initializeComponents() {
     setupNavigation();
     setupStickyHeader();
     updateAuthUI(currentUser);
+    initNightMode();
   } catch (error) {
     console.error(error);
   }

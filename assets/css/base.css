@@ -497,6 +497,105 @@ body.modal-open {
   font-size: .78rem;
   opacity: .75;
 }
+.footer-night-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  margin-left: .25rem;
+  padding: 0;
+  vertical-align: middle;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  opacity: calc(.48 + var(--moon-step, 0) * .11);
+  cursor: pointer;
+  transform: rotate(calc(var(--moon-step, 0) * -6deg));
+  transition: opacity .2s ease, color .2s ease, transform .22s ease;
+}
+.footer-night-trigger svg {
+  width: .85rem;
+  height: .85rem;
+  display: block;
+}
+.footer-night-trigger:hover,
+.footer-night-trigger:focus-visible {
+  opacity: .85;
+  color: #ffe2a8;
+}
+.footer-night-trigger.is-nudged {
+  color: #ffe2a8;
+  transform: rotate(calc(var(--moon-step, 0) * -6deg)) scale(1.18);
+}
+.footer-night-trigger.is-active {
+  opacity: 1;
+  color: #ffd479;
+}
+
+html.night-mode-preload,
+html.night-mode-preload body {
+  background: #040908;
+}
+html.night-mode-preload::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  background: rgba(4, 9, 8, .985);
+  pointer-events: none;
+}
+
+.night-mode-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 25;
+}
+body.night-mode-active iframe {
+  pointer-events: none;
+}
+.night-mode-exit {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 26;
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .48rem .85rem;
+  border: 1px solid rgba(255, 224, 168, .28);
+  border-radius: 999px;
+  background: rgba(12, 20, 16, .76);
+  color: #f5f4ee;
+  font: inherit;
+  font-size: .84rem;
+  font-weight: 500;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
+  transition: background .18s ease, border-color .18s ease, transform .18s ease, opacity .25s ease;
+}
+.night-mode-exit:hover,
+.night-mode-exit:focus-visible {
+  background: rgba(24, 38, 30, .9);
+  border-color: rgba(255, 224, 168, .55);
+  transform: translateY(-1px);
+}
+.night-mode-exit.is-fading {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 44rem) {
+  .night-mode-exit {
+    right: .8rem;
+    bottom: .8rem;
+  }
+}
 .site-footer p { margin: 0; }
 
 @media (max-width: 44rem) {
