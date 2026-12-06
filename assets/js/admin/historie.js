@@ -14,11 +14,25 @@ import { confirmAction } from "./dialogy.js";
  */
 
 const LOGS_PAGE_SIZE = 10;
+const LOGS_FILTER_BATCH_SIZE = 25;
 let lastVisibleLogDoc = null;
-let hasMoreLogs = true;
-let isLoadingLogs = false;
+let hasMoreToFetch = true;
+let visibleLimit = LOGS_PAGE_SIZE;
+let activeLoadSeq = 0;
+let activeBatchPromise = null;
+
+const logFilters = {
+  section: "all",
+  action: "all",
+  user: "all"
+};
 
 let logsList = null;
+let filterSectionSelect = null;
+let filterActionSelect = null;
+let filterUserSelect = null;
+let filterSummaryEl = null;
+let filterResetBtn = null;
 let logDetailModal = null;
 let logDetailTitle = null;
 let logDetailMeta = null;
@@ -42,65 +56,202 @@ export async function logAction(action, targetType, targetName, details = "", ch
   }
 }
 
-export async function loadLogs(append = false) {
-  if (!logsList || isLoadingLogs) return;
-  isLoadingLogs = true;
+function isLogFilterActive() {
+  return (
+    logFilters.section !== "all" ||
+    logFilters.action !== "all" ||
+    logFilters.user !== "all"
+  );
+}
 
-  if (!append) {
-    state.cachedLogs = [];
-    lastVisibleLogDoc = null;
-    hasMoreLogs = true;
-    logsList.innerHTML = `<p class="meta" style="padding:.5rem 1rem; margin:0;">Načítám historii změn…</p>`;
-  } else {
-    const loadMoreBtn = document.getElementById("load-more-logs-btn");
-    if (loadMoreBtn) {
-      loadMoreBtn.disabled = true;
-      loadMoreBtn.textContent = "Načítám další…";
+function getFilteredLogs() {
+  return state.cachedLogs.filter((item) => {
+    if (logFilters.section !== "all" && item.targetType !== logFilters.section) return false;
+    if (logFilters.action !== "all" && item.action !== logFilters.action) return false;
+    if (logFilters.user !== "all" && (item.userEmail || "").trim().toLowerCase() !== logFilters.user) return false;
+    return true;
+  });
+}
+
+async function fetchNextLogsBatch(batchSize) {
+  if (activeBatchPromise) {
+    await activeBatchPromise;
+    return;
+  }
+  if (!hasMoreToFetch) return;
+
+  activeBatchPromise = (async () => {
+    const collRef = collection(db, getCollectionName("log"));
+    const q = lastVisibleLogDoc
+      ? query(collRef, orderBy("createdAt", "desc"), startAfter(lastVisibleLogDoc), limit(batchSize))
+      : query(collRef, orderBy("createdAt", "desc"), limit(batchSize));
+
+    const snapshot = await getDocs(q);
+    if (snapshot.empty) {
+      hasMoreToFetch = false;
+      return;
+    }
+
+    lastVisibleLogDoc = snapshot.docs[snapshot.docs.length - 1];
+    const newItems = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const existingIds = new Set(state.cachedLogs.map((l) => l.id));
+    state.cachedLogs = [...state.cachedLogs, ...newItems.filter((item) => !existingIds.has(item.id))];
+
+    if (snapshot.docs.length < batchSize) {
+      hasMoreToFetch = false;
+    }
+  })();
+
+  try {
+    await activeBatchPromise;
+  } finally {
+    activeBatchPromise = null;
+  }
+}
+
+async function ensureEnoughMatchingLogs({ resetLimit = false, showLoading = true } = {}) {
+  if (!logsList) return;
+  const seq = ++activeLoadSeq;
+  if (resetLimit) {
+    visibleLimit = LOGS_PAGE_SIZE;
+  }
+
+  const getMatchingCount = () => (isLogFilterActive() ? getFilteredLogs().length : state.cachedLogs.length);
+  const needsFetch = () => hasMoreToFetch && getMatchingCount() < visibleLimit;
+
+  if (needsFetch()) {
+    if (showLoading) {
+      const loadingMsg = isLogFilterActive() ? "Načítám odpovídající záznamy…" : "Načítám historii změn…";
+      logsList.innerHTML = `<p class="meta" style="padding:.5rem 1rem; margin:0;">${loadingMsg}</p>`;
+    } else {
+      const loadMoreBtn = document.getElementById("load-more-logs-btn");
+      if (loadMoreBtn) {
+        loadMoreBtn.disabled = true;
+        loadMoreBtn.textContent = "Načítám další…";
+      }
     }
   }
 
   try {
-    let q;
-    const collRef = collection(db, getCollectionName("log"));
-    if (append && lastVisibleLogDoc) {
-      q = query(collRef, orderBy("createdAt", "desc"), startAfter(lastVisibleLogDoc), limit(LOGS_PAGE_SIZE));
-    } else {
-      q = query(collRef, orderBy("createdAt", "desc"), limit(LOGS_PAGE_SIZE));
+    while (needsFetch()) {
+      const batchSize = isLogFilterActive() ? LOGS_FILTER_BATCH_SIZE : LOGS_PAGE_SIZE;
+      await fetchNextLogsBatch(batchSize);
+      if (seq !== activeLoadSeq) return;
     }
-
-    const snapshot = await getDocs(q);
-
-    if (snapshot.empty) {
-      hasMoreLogs = false;
-    } else {
-      lastVisibleLogDoc = snapshot.docs[snapshot.docs.length - 1];
-      const newItems = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      state.cachedLogs = append ? [...state.cachedLogs, ...newItems] : newItems;
-      if (snapshot.docs.length < LOGS_PAGE_SIZE) {
-        hasMoreLogs = false;
-      }
-    }
-
+    if (seq !== activeLoadSeq) return;
     renderLogs();
   } catch (err) {
+    if (seq !== activeLoadSeq) return;
     console.error(err);
-    if (!append) {
+    if (state.cachedLogs.length === 0) {
       logsList.innerHTML = `<p class="meta error" style="padding:.5rem 1rem; margin:0;">Chyba při načítání historie změn: ${escapeHtml(err.message)}</p>`;
     } else {
       alert("Nepodařilo se načíst další záznamy: " + err.message);
       renderLogs();
     }
-  } finally {
-    isLoadingLogs = false;
+  }
+}
+
+export async function loadLogs() {
+  if (!logsList) return;
+  state.cachedLogs = [];
+  lastVisibleLogDoc = null;
+  hasMoreToFetch = true;
+  await ensureEnoughMatchingLogs({ resetLimit: true, showLoading: true });
+}
+
+function syncLogUserFilterOptions() {
+  if (!filterUserSelect) return;
+
+  const emails = new Set();
+  state.cachedAdmins.forEach((adm) => {
+    const email = (adm.email || adm.id || "").trim().toLowerCase();
+    if (email) emails.add(email);
+  });
+  state.cachedLogs.forEach((item) => {
+    const email = (item.userEmail || "").trim().toLowerCase();
+    if (email) emails.add(email);
+  });
+  if (logFilters.user !== "all") {
+    emails.add(logFilters.user);
+  }
+
+  const sortedEmails = Array.from(emails).sort((a, b) =>
+    getAdminDisplayName(a).localeCompare(getAdminDisplayName(b), "cs")
+  );
+
+  const defaultOption = document.createElement("option");
+  defaultOption.value = "all";
+  defaultOption.textContent = "Všichni správci";
+
+  const options = [
+    defaultOption,
+    ...sortedEmails.map((email) => {
+      const opt = document.createElement("option");
+      opt.value = email;
+      opt.textContent = getAdminDisplayName(email);
+      return opt;
+    })
+  ];
+
+  filterUserSelect.replaceChildren(...options);
+  filterUserSelect.value = logFilters.user;
+}
+
+function syncLogFilterControls(shownCount, matchingTotalCount) {
+  if (filterSectionSelect) filterSectionSelect.value = logFilters.section;
+  if (filterActionSelect) filterActionSelect.value = logFilters.action;
+  if (filterUserSelect) filterUserSelect.value = logFilters.user;
+
+  const active = isLogFilterActive();
+  if (filterSummaryEl) {
+    if (active) {
+      if (matchingTotalCount === 0) {
+        filterSummaryEl.textContent = "0 záznamů";
+      } else if (hasMoreToFetch) {
+        filterSummaryEl.textContent = `Zobrazeno ${shownCount} odpovídajících`;
+      } else {
+        filterSummaryEl.textContent = `Zobrazeno ${shownCount} z ${matchingTotalCount}`;
+      }
+      filterSummaryEl.hidden = false;
+    } else {
+      filterSummaryEl.hidden = true;
+    }
+  }
+  if (filterResetBtn) {
+    filterResetBtn.hidden = !active;
   }
 }
 
 export function renderLogs() {
   if (!logsList) return;
-  if (!state.cachedLogs.length) {
-    logsList.innerHTML = `<p class="meta" style="padding:.75rem 1rem; margin:0;">Zatím zde nejsou žádné záznamy o provedených změnách.</p>`;
+
+  syncLogUserFilterOptions();
+
+  const allMatching = getFilteredLogs();
+  const shownLogs = allMatching.slice(0, visibleLimit);
+  const filterActive = isLogFilterActive();
+  const canLoadMore = shownLogs.length === visibleLimit && (allMatching.length > visibleLimit || hasMoreToFetch);
+
+  syncLogFilterControls(shownLogs.length, allMatching.length);
+
+  if (!shownLogs.length) {
+    const emptyText = filterActive
+      ? "Zvoleným filtrům neodpovídá žádný záznam."
+      : "Zatím zde nejsou žádné záznamy o provedených změnách.";
+    logsList.innerHTML = `<p class="meta" style="padding:.75rem 1rem; margin:0;">${emptyText}</p>`;
     return;
   }
+
+  const paginationFooterHtml = `
+    <div style="display:flex; justify-content:center; align-items:center; padding:.65rem 1rem; border-top:1px solid var(--line); background:var(--white);">
+      ${canLoadMore ? `
+        <button type="button" class="btn secondary btn-sm" id="load-more-logs-btn">Načíst dalších 10 záznamů</button>
+      ` : `
+        <span class="meta" style="font-size:.8rem;">${filterActive ? `Zobrazeno všech ${shownLogs.length} odpovídajících záznamů` : `Zobrazeno všech ${shownLogs.length} záznamů`}</span>
+      `}
+    </div>
+  `;
 
   const canDeleteLog = isCurrentUserSuperadmin();
 
@@ -116,7 +267,7 @@ export function renderLogs() {
     admin: "Správci"
   };
 
-  const rowsHtml = state.cachedLogs.map((item) => {
+  const rowsHtml = shownLogs.map((item) => {
     const badge = actionBadges[item.action] || `<span class="badge-log">${escapeHtml(item.action)}</span>`;
     const section = targetTypeLabels[item.targetType] || escapeHtml(item.targetType || "–");
 
@@ -167,7 +318,7 @@ export function renderLogs() {
     `;
   }).join("");
 
-  const mobileCardsHtml = state.cachedLogs.map((item) => {
+  const mobileCardsHtml = shownLogs.map((item) => {
     const badge = actionBadges[item.action] || `<span class="badge-log">${escapeHtml(item.action)}</span>`;
     const section = targetTypeLabels[item.targetType] || escapeHtml(item.targetType || "–");
 
@@ -213,13 +364,21 @@ export function renderLogs() {
 
   logsList.innerHTML = `
     <div class="admin-table-wrap">
-      <table class="admin-table">
+      <table class="admin-table admin-table--log">
+        <colgroup>
+          <col style="width: 9.5rem;">
+          <col style="width: 9rem;">
+          <col style="width: 6.5rem;">
+          <col style="width: 5.5rem;">
+          <col>
+          ${canDeleteLog ? `<col style="width: 5.5rem;">` : ""}
+        </colgroup>
         <thead>
           <tr>
-            <th style="width: 9.5rem;">Datum a čas</th>
-            <th style="width: 14rem;">Kdo</th>
-            <th style="width: 7rem;">Akce</th>
-            <th style="width: 6rem;">Sekce</th>
+            <th>Datum a čas</th>
+            <th>Kdo</th>
+            <th>Akce</th>
+            <th>Sekce</th>
             <th>Položka a detaily</th>
             ${canDeleteLog ? `<th class="admin-table-actions">Smazat</th>` : ""}
           </tr>
@@ -232,13 +391,7 @@ export function renderLogs() {
     <div class="admin-mobile-list">
       ${mobileCardsHtml}
     </div>
-    <div style="display:flex; justify-content:center; align-items:center; padding:.65rem 1rem; border-top:1px solid var(--line); background:var(--white);">
-      ${hasMoreLogs ? `
-        <button type="button" class="btn secondary btn-sm" id="load-more-logs-btn">Načíst dalších 10 záznamů</button>
-      ` : `
-        <span class="meta" style="font-size:.8rem;">Zobrazeno všech ${state.cachedLogs.length} záznamů</span>
-      `}
-    </div>
+    ${paginationFooterHtml}
   `;
 }
 
@@ -256,10 +409,10 @@ async function deleteLogEntry(logItem) {
   try {
     await deleteDoc(doc(db, getCollectionName("log"), logItem.id));
     if (lastVisibleLogDoc?.id === logItem.id) {
-      await loadLogs(false);
+      await loadLogs();
     } else {
       state.cachedLogs = state.cachedLogs.filter((l) => l.id !== logItem.id);
-      renderLogs();
+      await ensureEnoughMatchingLogs({ resetLimit: false, showLoading: false });
     }
   } catch (err) {
     console.error("Chyba při mazání záznamu z historie:", err);
@@ -288,10 +441,37 @@ function showLogDetail(logItem) {
 
 export function initLogs() {
   logsList = document.getElementById("logs-list");
+  filterSectionSelect = document.getElementById("filter-log-section");
+  filterActionSelect = document.getElementById("filter-log-action");
+  filterUserSelect = document.getElementById("filter-log-user");
+  filterSummaryEl = document.getElementById("filter-log-summary");
+  filterResetBtn = document.getElementById("filter-log-reset");
   logDetailModal = document.getElementById("log-detail-modal");
   logDetailTitle = document.getElementById("log-detail-title");
   logDetailMeta = document.getElementById("log-detail-meta");
   logDetailList = document.getElementById("log-detail-list");
+
+  filterSectionSelect?.addEventListener("change", (e) => {
+    logFilters.section = e.target.value || "all";
+    ensureEnoughMatchingLogs({ resetLimit: true, showLoading: true });
+  });
+
+  filterActionSelect?.addEventListener("change", (e) => {
+    logFilters.action = e.target.value || "all";
+    ensureEnoughMatchingLogs({ resetLimit: true, showLoading: true });
+  });
+
+  filterUserSelect?.addEventListener("change", (e) => {
+    logFilters.user = e.target.value || "all";
+    ensureEnoughMatchingLogs({ resetLimit: true, showLoading: true });
+  });
+
+  filterResetBtn?.addEventListener("click", () => {
+    logFilters.section = "all";
+    logFilters.action = "all";
+    logFilters.user = "all";
+    ensureEnoughMatchingLogs({ resetLimit: true, showLoading: true });
+  });
 
   document.getElementById("refresh-log-btn")?.addEventListener("click", () => loadLogs());
   document.getElementById("close-log-detail-modal-btn")?.addEventListener("click", () => closeModal(logDetailModal));
@@ -303,7 +483,8 @@ export function initLogs() {
     const deleteBtn = e.target.closest("[data-delete-log]");
 
     if (moreBtn) {
-      await loadLogs(true);
+      visibleLimit += LOGS_PAGE_SIZE;
+      await ensureEnoughMatchingLogs({ resetLimit: false, showLoading: false });
     } else if (detailBtn) {
       const logItem = state.cachedLogs.find((l) => l.id === detailBtn.dataset.showLogChanges);
       if (logItem) showLogDetail(logItem);

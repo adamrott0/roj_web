@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>Administrace | Oddíl ROJ</title>
+  <title>Sekce pro vedení | Oddíl ROJ</title>
   <meta name="theme-color" content="#f5f4ee">
   <link rel="icon" type="image/png" href="../assets/img/shared/logo.png?v=1">
   <link rel="apple-touch-icon" href="../assets/img/shared/icon-192.png">
@@ -56,6 +56,25 @@
             <h2 class="admin-section-title">Seznam akcí</h2>
             <button type="button" class="btn" id="open-event-modal-btn">+ Přidat novou akci</button>
           </div>
+          <div class="admin-filters" aria-label="Filtrování akcí">
+            <div class="admin-filter-segmented" role="group" aria-label="Filtrování podle termínu">
+              <button type="button" class="admin-filter-pill" data-event-period="upcoming" aria-pressed="false">Nadcházející</button>
+              <button type="button" class="admin-filter-pill" data-event-period="past" aria-pressed="false">Proběhlé</button>
+            </div>
+            <div class="admin-filter-segmented" role="group" aria-label="Filtrování podle lístečku">
+              <button type="button" class="admin-filter-pill" data-event-flyer="with" aria-pressed="false">S lístečkem</button>
+              <button type="button" class="admin-filter-pill" data-event-flyer="without" aria-pressed="false">Bez lístečku</button>
+            </div>
+            <div class="admin-filter-segmented" role="group" aria-label="Filtrování podle viditelnosti">
+              <button type="button" class="admin-filter-pill" data-event-visibility="visible" aria-pressed="false">Viditelné</button>
+              <button type="button" class="admin-filter-pill" data-event-visibility="hidden" aria-pressed="false">Skryté</button>
+            </div>
+            <input type="search" id="filter-events-search" class="admin-filter-input" placeholder="Hledat název, datum, kontakt…" aria-label="Hledat akci podle názvu, data nebo kontaktu">
+            <div class="admin-filter-meta">
+              <span id="filter-events-summary" class="admin-filter-summary" hidden></span>
+              <button type="button" id="filter-events-reset" class="admin-filter-reset" hidden>Zrušit filtry</button>
+            </div>
+          </div>
           <div class="admin-card admin-card--table">
             <div id="events-list" class="meta" style="padding: .5rem 1rem;">Načítám akce…</div>
           </div>
@@ -66,6 +85,17 @@
           <div class="admin-section-header">
             <h2 class="admin-section-title">Seznam vedoucích</h2>
             <button type="button" class="btn" id="open-leader-modal-btn">+ Přidat nového vedoucího</button>
+          </div>
+          <div class="admin-filters" aria-label="Filtrování vedoucích">
+            <div class="admin-filter-segmented" role="group" aria-label="Viditelnost vedoucích">
+              <button type="button" class="admin-filter-pill" data-leader-visibility="visible" aria-pressed="false">Viditelní</button>
+              <button type="button" class="admin-filter-pill" data-leader-visibility="hidden" aria-pressed="false">Skrytí</button>
+            </div>
+            <input type="search" id="filter-leaders-search" class="admin-filter-input" placeholder="Hledat jméno, funkci, kontakt…" aria-label="Hledat vedoucího podle jména, funkce nebo kontaktu">
+            <div class="admin-filter-meta">
+              <span id="filter-leaders-summary" class="admin-filter-summary" hidden></span>
+              <button type="button" id="filter-leaders-reset" class="admin-filter-reset" hidden>Zrušit filtry</button>
+            </div>
           </div>
           <div class="admin-card admin-card--table">
             <div id="leaders-list" class="meta" style="padding: .5rem 1rem;">Načítám vedoucí…</div>
@@ -88,6 +118,27 @@
           <div class="admin-section-header">
             <h2 class="admin-section-title">Historie změn</h2>
             <button type="button" class="btn secondary btn-sm" id="refresh-log-btn" title="Znovu načíst historii">Obnovit</button>
+          </div>
+          <div class="admin-filters" aria-label="Filtrování historie změn">
+            <select id="filter-log-section" class="admin-filter-select" aria-label="Filtrovat podle sekce">
+              <option value="all">Všechny sekce</option>
+              <option value="akce">Akce</option>
+              <option value="vedeni">Vedení</option>
+              <option value="admin">Správci</option>
+            </select>
+            <select id="filter-log-action" class="admin-filter-select" aria-label="Filtrovat podle typu akce">
+              <option value="all">Všechny akce</option>
+              <option value="create">Přidáno</option>
+              <option value="update">Upraveno</option>
+              <option value="delete">Smazáno</option>
+            </select>
+            <select id="filter-log-user" class="admin-filter-select" aria-label="Filtrovat podle správce">
+              <option value="all">Všichni správci</option>
+            </select>
+            <div class="admin-filter-meta">
+              <span id="filter-log-summary" class="admin-filter-summary" hidden></span>
+              <button type="button" id="filter-log-reset" class="admin-filter-reset" hidden>Zrušit filtry</button>
+            </div>
           </div>
           <div class="admin-card admin-card--table">
             <div id="logs-list" class="meta" style="padding: .5rem 1rem;">Načítám historii změn…</div>
@@ -186,6 +237,15 @@
           <div id="current-leader-photo-box" class="meta" style="margin-top:.4rem;" hidden>
             Aktuální fotka: <a id="current-leader-photo-link" href="#" target="_blank" rel="noopener">zobrazit</a>
             <span style="margin-left:.5rem; font-weight:normal;">(výběrem nového souboru ji nahradíte)</span>
+          </div>
+          <div id="leader-photo-preview-box" class="admin-crop-preview" hidden>
+            <div class="admin-crop-preview__frame">
+              <img id="leader-photo-preview-img" class="admin-crop-preview__img" src="" alt="Náhled ořezu fotky 2:3">
+            </div>
+            <div class="admin-crop-preview__info">
+              <strong id="leader-photo-preview-label">Náhled výsledného ořezu (2:3)</strong>
+              <p class="meta" style="margin:.25rem 0 0;">Přesně takto se fotka ořízne na střed a zobrazí na kartě vedoucího.</p>
+            </div>
           </div>
         </div>
 

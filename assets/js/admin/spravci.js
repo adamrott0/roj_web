@@ -81,11 +81,13 @@ export async function loadAdmins() {
             <strong>${escapeHtml(email)}</strong>${superBadge}
           </td>
           <td>${nameDisplay}</td>
-          <td class="meta">${editedByDisplay}</td>
-          <td class="meta">${editedAtDisplay}</td>
           <td class="admin-table-actions">
             <button type="button" class="btn secondary btn-sm edit-admin-btn" data-id="${escapeHtml(adm.id)}">Upravit</button>
             ${deleteActionHtml}
+          </td>
+          <td style="white-space: nowrap;">
+            <div class="admin-cell-main" title="${escapeHtml(adm.editedBy || "")}">${editedByDisplay}</div>
+            <div class="admin-cell-sub">${editedAtDisplay}</div>
           </td>
         </tr>
       `;
@@ -98,7 +100,7 @@ export async function loadAdmins() {
               ${mobileTitle}${superBadge}
             </div>
             <div class="admin-mobile-card__sub">${escapeHtml(email)}</div>
-            <div class="admin-mobile-card__sub">Upravil/a: ${editedByDisplay} · ${editedAtDisplay}</div>
+            <div class="admin-mobile-card__sub">Poslední úprava: ${editedByDisplay} · ${editedAtDisplay}</div>
           </div>
           <div class="admin-mobile-card__actions">
             <button type="button" class="btn secondary btn-sm edit-admin-btn" data-id="${escapeHtml(adm.id)}">Upravit</button>
@@ -110,14 +112,19 @@ export async function loadAdmins() {
 
     adminsList.innerHTML = `
       <div class="admin-table-wrap">
-        <table class="admin-table">
+        <table class="admin-table admin-table--admins">
+          <colgroup>
+            <col style="width: 34%;">
+            <col>
+            <col style="width: 11.5rem;">
+            <col style="width: 10rem;">
+          </colgroup>
           <thead>
             <tr>
               <th>Google E-mail</th>
               <th>Jméno / Přezdívka</th>
-              <th>Naposledy upravil</th>
-              <th>Kdy</th>
-              <th style="text-align:right;">Akce</th>
+              <th class="admin-table-actions">Akce</th>
+              <th>Poslední úprava</th>
             </tr>
           </thead>
           <tbody>

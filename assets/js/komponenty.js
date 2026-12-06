@@ -85,11 +85,29 @@ function setupStickyHeader() {
   const header = document.querySelector(".site-header");
   if (!header) return;
 
-  const onScroll = () => {
-    header.classList.toggle("is-scrolled", window.scrollY > 25);
+  const SHRINK_AT = 60;
+  const EXPAND_AT = 15;
+  let isScrolled = false;
+  let rafId = 0;
+
+  const update = () => {
+    rafId = 0;
+    const y = window.scrollY;
+    if (!isScrolled && y > SHRINK_AT) {
+      isScrolled = true;
+      header.classList.add("is-scrolled");
+    } else if (isScrolled && y < EXPAND_AT) {
+      isScrolled = false;
+      header.classList.remove("is-scrolled");
+    }
   };
+
+  const onScroll = () => {
+    if (!rafId) rafId = requestAnimationFrame(update);
+  };
+
   window.addEventListener("scroll", onScroll, { passive: true });
-  onScroll();
+  update();
 }
 
 async function initializeComponents() {

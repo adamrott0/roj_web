@@ -296,20 +296,23 @@ function ensureLightbox() {
     lightboxModalEl.setAttribute("aria-label", "Náhled obrázku");
 
     lightboxModalEl.innerHTML = `
+      <button type="button" class="modal__close-btn modal__close-btn--floating" id="image-modal-close" aria-label="Zavřít náhled">
+        ${CLOSE_SVG}
+      </button>
       <div class="modal__panel">
-        <button type="button" class="modal__close-btn modal__close-btn--floating" id="image-modal-close" aria-label="Zavřít náhled">
-          ${CLOSE_SVG}
-        </button>
         <img id="image-modal-img" class="modal__image" alt="Náhled">
       </div>
     `;
     document.body.append(lightboxModalEl);
   } else {
-    // Pokud modal již v HTML existuje, zajistíme jednotný SVG křížek
+    // Pokud modal již v HTML existuje, zajistíme jednotný SVG křížek přímo pod #image-modal
     const existingClose = lightboxModalEl.querySelector("#image-modal-close");
     if (existingClose) {
       existingClose.className = "modal__close-btn modal__close-btn--floating";
       existingClose.innerHTML = CLOSE_SVG;
+      if (existingClose.parentElement !== lightboxModalEl) {
+        lightboxModalEl.prepend(existingClose);
+      }
     }
   }
 

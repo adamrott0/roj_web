@@ -9,6 +9,27 @@ export function escapeHtml(str) {
   ));
 }
 
+export function normalizeSearchText(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+export function normalizeDigits(str) {
+  return String(str || "").replace(/\D/g, "");
+}
+
+export function matchesContactQuery(mail, phone, searchNorm, searchDigits) {
+  if (normalizeSearchText(mail).includes(searchNorm)) return true;
+  if (normalizeSearchText(phone).includes(searchNorm)) return true;
+  if (searchDigits.length >= 2 && !/[a-z]/i.test(searchNorm) && normalizeDigits(phone).includes(searchDigits)) {
+    return true;
+  }
+  return false;
+}
+
 export function formatDate(iso) {
   if (!iso) return "";
   const parts = iso.split("-").map(Number);
@@ -99,13 +120,12 @@ export function getTodayIso() {
 }
 
 export function sanitizeFilename(name) {
-  return (name || "soubor")
+  return String(name || "soubor")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[\\/:*?"<>|]/g, "")
-    .trim()
-    .replace(/\s+/g, "_")
-    .toLowerCase();
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "") || "soubor";
 }
 
 export async function downloadImage(url, filename, buttonEl) {

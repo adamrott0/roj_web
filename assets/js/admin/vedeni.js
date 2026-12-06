@@ -3,7 +3,8 @@ import {
   collection, doc, getDocs, addDoc, updateDoc, deleteDoc, query, orderBy, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
-  escapeHtml, formatTimestamp, formatPhoneNumber
+  escapeHtml, normalizeSearchText, normalizeDigits, matchesContactQuery,
+  formatTimestamp, formatPhoneNumber
 } from "../utils.js";
 import { openModal, closeModal } from "../lightbox.js";
 import { state, getAdminDisplayName, getAdminDisplayFullName } from "./stav.js";
@@ -16,9 +17,18 @@ import { logAction } from "./historie.js";
  */
 
 let editingLeader = null;
+let previewObjectUrl = null;
+const leaderFilters = {
+  visibility: "all",
+  search: ""
+};
 
 let leadersList = null;
 let countVedeni = null;
+let filterVisibilityBtns = [];
+let filterSearchInput = null;
+let filterSummaryEl = null;
+let filterResetBtn = null;
 let leaderModal = null;
 let leaderForm = null;
 let leaderModalTitle = null;
@@ -32,6 +42,9 @@ let ldrPhoneInput = null;
 let ldrPhotoInput = null;
 let currentLeaderPhotoBox = null;
 let currentLeaderPhotoLink = null;
+let leaderPhotoPreviewBox = null;
+let leaderPhotoPreviewImg = null;
+let leaderPhotoPreviewLabel = null;
 let ldrHideCheckbox = null;
 
 export async function loadLeaders() {
@@ -49,16 +62,75 @@ export async function loadLeaders() {
   }
 }
 
+function isLeaderFilterActive() {
+  return leaderFilters.visibility !== "all" || leaderFilters.search !== "";
+}
+
+function syncLeaderFilterControls(filteredCount, totalCount) {
+  filterVisibilityBtns.forEach((btn) => {
+    const active = btn.dataset.leaderVisibility === leaderFilters.visibility;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  if (filterSearchInput && filterSearchInput.value !== leaderFilters.search) {
+    filterSearchInput.value = leaderFilters.search;
+  }
+
+  const active = isLeaderFilterActive();
+  if (filterSummaryEl) {
+    if (active && totalCount > 0) {
+      filterSummaryEl.textContent = `Zobrazeno ${filteredCount} z ${totalCount}`;
+      filterSummaryEl.hidden = false;
+    } else {
+      filterSummaryEl.hidden = true;
+    }
+  }
+  if (filterResetBtn) {
+    filterResetBtn.hidden = !active;
+  }
+}
+
 export function renderLeaders() {
   if (!leadersList) return;
-  if (!state.cachedLeaders.length) {
+  const totalCount = state.cachedLeaders.length;
+
+  if (!totalCount) {
+    syncLeaderFilterControls(0, 0);
     leadersList.innerHTML = `<p class="meta" style="padding:.75rem 1rem; margin:0;">Zatím nejsou přidaní žádní vedoucí.</p>`;
     return;
   }
 
-  const rowsHtml = state.cachedLeaders.map((ldr, idx) => {
-    const isFirst = idx === 0;
-    const isLast = idx === state.cachedLeaders.length - 1;
+  const filterActive = isLeaderFilterActive();
+  const searchNorm = normalizeSearchText(leaderFilters.search);
+  const searchDigits = normalizeDigits(leaderFilters.search);
+
+  const filteredItems = state.cachedLeaders
+    .map((ldr, origIdx) => ({ ldr, origIdx }))
+    .filter(({ ldr }) => {
+      if (leaderFilters.visibility === "visible" && ldr.hide) return false;
+      if (leaderFilters.visibility === "hidden" && !ldr.hide) return false;
+      if (searchNorm) {
+        const matchesName = normalizeSearchText(ldr.name).includes(searchNorm);
+        const matchesRole = normalizeSearchText(ldr.role).includes(searchNorm);
+        if (!matchesName && !matchesRole && !matchesContactQuery(ldr.mail, ldr.phone, searchNorm, searchDigits)) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+  syncLeaderFilterControls(filteredItems.length, totalCount);
+
+  if (!filteredItems.length) {
+    leadersList.innerHTML = `<p class="meta" style="padding:.75rem 1rem; margin:0;">Zvoleným filtrům neodpovídá žádný vedoucí.</p>`;
+    return;
+  }
+
+  const rowsHtml = filteredItems.map(({ ldr, origIdx }) => {
+    const disableUp = filterActive || origIdx === 0;
+    const disableDown = filterActive || origIdx === totalCount - 1;
+    const upTitle = filterActive ? "Řazení je při zapnutém filtru vypnuté" : "Posunout nahoru";
+    const downTitle = filterActive ? "Řazení je při zapnutém filtru vypnuté" : "Posunout dolů";
     const thumbHtml = ldr.photoUrl
       ? `<img src="${escapeHtml(ldr.photoUrl)}" alt="" class="admin-thumb" data-preview-img="${escapeHtml(ldr.photoUrl)}" loading="lazy" title="Kliknutím zobrazíte fotku">`
       : `<div class="admin-thumb admin-thumb--empty" title="Bez fotky"><span>–</span></div>`;
@@ -67,12 +139,12 @@ export function renderLeaders() {
       <tr>
         <td style="width: 2rem; padding-right: 0;">
           <div class="admin-arrows">
-            <button type="button" class="btn-arrow" data-order-up="${idx}" title="Posunout nahoru" ${isFirst ? "disabled" : ""}>▲</button>
-            <button type="button" class="btn-arrow" data-order-down="${idx}" title="Posunout dolů" ${isLast ? "disabled" : ""}>▼</button>
+            <button type="button" class="btn-arrow" data-order-up="${origIdx}" title="${upTitle}" ${disableUp ? "disabled" : ""}>▲</button>
+            <button type="button" class="btn-arrow" data-order-down="${origIdx}" title="${downTitle}" ${disableDown ? "disabled" : ""}>▼</button>
           </div>
         </td>
         <td class="admin-order-cell">
-          ${idx + 1}.
+          ${origIdx + 1}.
         </td>
         <td style="width: 3.5rem;">
           ${thumbHtml}
@@ -100,9 +172,11 @@ export function renderLeaders() {
     `;
   }).join("");
 
-  const mobileCardsHtml = state.cachedLeaders.map((ldr, idx) => {
-    const isFirst = idx === 0;
-    const isLast = idx === state.cachedLeaders.length - 1;
+  const mobileCardsHtml = filteredItems.map(({ ldr, origIdx }) => {
+    const disableUp = filterActive || origIdx === 0;
+    const disableDown = filterActive || origIdx === totalCount - 1;
+    const upTitle = filterActive ? "Řazení je při zapnutém filtru vypnuté" : "Posunout nahoru";
+    const downTitle = filterActive ? "Řazení je při zapnutém filtru vypnuté" : "Posunout dolů";
     const thumbHtml = ldr.photoUrl
       ? `<img src="${escapeHtml(ldr.photoUrl)}" alt="" class="admin-thumb" data-preview-img="${escapeHtml(ldr.photoUrl)}" loading="lazy" title="Kliknutím zobrazíte fotku">`
       : `<div class="admin-thumb admin-thumb--empty" title="Bez fotky"><span>–</span></div>`;
@@ -111,9 +185,9 @@ export function renderLeaders() {
       <article class="admin-mobile-card">
         <div class="admin-mobile-card__top">
           <div class="admin-mobile-card__order">
-            <button type="button" class="btn-arrow" data-order-up="${idx}" title="Posunout nahoru" ${isFirst ? "disabled" : ""}>▲</button>
-            <span class="admin-order-cell" style="width:auto; font-size:.82rem;">${idx + 1}.</span>
-            <button type="button" class="btn-arrow" data-order-down="${idx}" title="Posunout dolů" ${isLast ? "disabled" : ""}>▼</button>
+            <button type="button" class="btn-arrow" data-order-up="${origIdx}" title="${upTitle}" ${disableUp ? "disabled" : ""}>▲</button>
+            <span class="admin-order-cell" style="width:auto; font-size:.82rem;">${origIdx + 1}.</span>
+            <button type="button" class="btn-arrow" data-order-down="${origIdx}" title="${downTitle}" ${disableDown ? "disabled" : ""}>▼</button>
           </div>
           ${thumbHtml}
           <div class="admin-mobile-card__info">
@@ -134,12 +208,21 @@ export function renderLeaders() {
 
   leadersList.innerHTML = `
     <div class="admin-table-wrap">
-      <table class="admin-table">
+      <table class="admin-table admin-table--vedeni">
+        <colgroup>
+          <col style="width: 2.75rem;">
+          <col style="width: 2.5rem;">
+          <col style="width: 4.5rem;">
+          <col>
+          <col style="width: 15rem;">
+          <col style="width: 9.5rem;">
+          <col style="width: 9.5rem;">
+        </colgroup>
         <thead>
           <tr>
-            <th style="width: 2rem; padding-right: 0;"></th>
-            <th style="width: 2.5rem; text-align: center;">#</th>
-            <th style="width: 3.5rem;">Fotka</th>
+            <th style="padding-right: 0;"></th>
+            <th style="text-align: center;">#</th>
+            <th>Fotka</th>
             <th>Jméno a role</th>
             <th>Kontakt</th>
             <th class="admin-table-actions">Akce</th>
@@ -248,6 +331,49 @@ async function swapLeaderOrder(indexA, indexB) {
   }
 }
 
+function revokePreviewUrl() {
+  if (previewObjectUrl) {
+    URL.revokeObjectURL(previewObjectUrl);
+    previewObjectUrl = null;
+  }
+}
+
+function clearLeaderPhotoPreview() {
+  revokePreviewUrl();
+  if (leaderPhotoPreviewBox) leaderPhotoPreviewBox.hidden = true;
+  if (leaderPhotoPreviewImg) leaderPhotoPreviewImg.removeAttribute("src");
+}
+
+function showLeaderPhotoPreview(src, label = "Náhled výsledného ořezu (2:3)") {
+  if (!leaderPhotoPreviewBox || !leaderPhotoPreviewImg || !src) return;
+  leaderPhotoPreviewImg.src = src;
+  if (leaderPhotoPreviewLabel) leaderPhotoPreviewLabel.textContent = label;
+  leaderPhotoPreviewBox.hidden = false;
+}
+
+function handleLeaderPhotoChange() {
+  revokePreviewUrl();
+  const file = ldrPhotoInput?.files?.[0];
+  if (!file) {
+    if (editingLeader?.photoUrl) {
+      showLeaderPhotoPreview(editingLeader.photoUrl, "Aktuální fotka (ořez 2:3)");
+    } else {
+      clearLeaderPhotoPreview();
+    }
+    return;
+  }
+
+  if (!file.type.startsWith("image/")) {
+    clearLeaderPhotoPreview();
+    setLeaderStatus("Vybraný soubor není obrázek (povoleno JPG, PNG, WebP).", true);
+    return;
+  }
+
+  setLeaderStatus("");
+  previewObjectUrl = URL.createObjectURL(file);
+  showLeaderPhotoPreview(previewObjectUrl, "Náhled výsledného ořezu (2:3)");
+}
+
 function startEditLeader(ldr) {
   editingLeader = ldr;
   leaderModalTitle.textContent = `Úprava vedoucího: ${ldr.name}`;
@@ -261,12 +387,15 @@ function startEditLeader(ldr) {
   ldrPhotoInput.required = false;
   if (ldrHideCheckbox) ldrHideCheckbox.checked = Boolean(ldr.hide);
 
+  revokePreviewUrl();
   if (ldr.photoUrl) {
     currentLeaderPhotoLink.href = ldr.photoUrl;
     currentLeaderPhotoLink.dataset.previewImg = ldr.photoUrl;
     currentLeaderPhotoBox.hidden = false;
+    showLeaderPhotoPreview(ldr.photoUrl, "Aktuální fotka (ořez 2:3)");
   } else {
     currentLeaderPhotoBox.hidden = true;
+    clearLeaderPhotoPreview();
   }
 
   setLeaderStatus("");
@@ -282,6 +411,7 @@ function resetLeaderForm() {
   ldrPhotoInput.value = "";
   ldrPhotoInput.required = true;
   currentLeaderPhotoBox.hidden = true;
+  clearLeaderPhotoPreview();
   if (ldrHideCheckbox) ldrHideCheckbox.checked = false;
   setLeaderStatus("");
 }
@@ -400,6 +530,10 @@ function setLeaderStatus(msg, isError = false) {
 export function initLeaders() {
   leadersList = document.getElementById("leaders-list");
   countVedeni = document.getElementById("count-vedeni");
+  filterVisibilityBtns = Array.from(document.querySelectorAll("[data-leader-visibility]"));
+  filterSearchInput = document.getElementById("filter-leaders-search");
+  filterSummaryEl = document.getElementById("filter-leaders-summary");
+  filterResetBtn = document.getElementById("filter-leaders-reset");
   leaderModal = document.getElementById("leader-modal");
   leaderForm = document.getElementById("leader-form");
   leaderModalTitle = document.getElementById("leader-modal-title");
@@ -413,10 +547,34 @@ export function initLeaders() {
   ldrPhotoInput = document.getElementById("ldr-photo");
   currentLeaderPhotoBox = document.getElementById("current-leader-photo-box");
   currentLeaderPhotoLink = document.getElementById("current-leader-photo-link");
+  leaderPhotoPreviewBox = document.getElementById("leader-photo-preview-box");
+  leaderPhotoPreviewImg = document.getElementById("leader-photo-preview-img");
+  leaderPhotoPreviewLabel = document.getElementById("leader-photo-preview-label");
   ldrHideCheckbox = document.getElementById("ldr-hide");
+
+  ldrPhotoInput?.addEventListener("change", handleLeaderPhotoChange);
 
   ldrPhoneInput?.addEventListener("input", (e) => {
     e.target.value = formatPhoneNumber(e.target.value);
+  });
+
+  filterVisibilityBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const value = btn.dataset.leaderVisibility || "all";
+      leaderFilters.visibility = leaderFilters.visibility === value ? "all" : value;
+      renderLeaders();
+    });
+  });
+
+  filterSearchInput?.addEventListener("input", (e) => {
+    leaderFilters.search = e.target.value;
+    renderLeaders();
+  });
+
+  filterResetBtn?.addEventListener("click", () => {
+    leaderFilters.visibility = "all";
+    leaderFilters.search = "";
+    renderLeaders();
   });
 
   document.getElementById("open-leader-modal-btn")?.addEventListener("click", () => {
@@ -424,8 +582,14 @@ export function initLeaders() {
     openModal(leaderModal);
     ldrNameInput?.focus();
   });
-  document.getElementById("close-leader-modal-btn")?.addEventListener("click", () => closeModal(leaderModal));
-  document.getElementById("leader-cancel-btn")?.addEventListener("click", () => closeModal(leaderModal));
+  document.getElementById("close-leader-modal-btn")?.addEventListener("click", () => {
+    closeModal(leaderModal);
+    clearLeaderPhotoPreview();
+  });
+  document.getElementById("leader-cancel-btn")?.addEventListener("click", () => {
+    closeModal(leaderModal);
+    clearLeaderPhotoPreview();
+  });
   leaderForm?.addEventListener("submit", handleLeaderSubmit);
 
   leadersList?.addEventListener("click", async (e) => {
@@ -439,11 +603,15 @@ export function initLeaders() {
       const ldr = state.cachedLeaders.find((x) => x.id === detailBtn.dataset.detailLeader);
       if (ldr) openLeaderDetail(ldr);
     } else if (upBtn) {
-      const idx = Number(upBtn.dataset.orderUp);
-      await swapLeaderOrder(idx, idx - 1);
+      if (!isLeaderFilterActive()) {
+        const idx = Number(upBtn.dataset.orderUp);
+        await swapLeaderOrder(idx, idx - 1);
+      }
     } else if (downBtn) {
-      const idx = Number(downBtn.dataset.orderDown);
-      await swapLeaderOrder(idx, idx + 1);
+      if (!isLeaderFilterActive()) {
+        const idx = Number(downBtn.dataset.orderDown);
+        await swapLeaderOrder(idx, idx + 1);
+      }
     } else if (editBtn) {
       const ldr = state.cachedLeaders.find((x) => x.id === editBtn.dataset.editLeader);
       if (ldr) startEditLeader(ldr);

@@ -3,7 +3,8 @@ import {
   collection, doc, getDocs, addDoc, updateDoc, deleteDoc, query, orderBy, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
-  escapeHtml, formatDateRange, formatTimestamp, formatPhoneNumber
+  escapeHtml, normalizeSearchText, normalizeDigits, matchesContactQuery,
+  formatDateRange, formatTimestamp, formatPhoneNumber, getTodayIso
 } from "../utils.js";
 import { openModal, closeModal } from "../lightbox.js";
 import { state, getAdminDisplayName, getAdminDisplayFullName } from "./stav.js";
@@ -16,9 +17,21 @@ import { logAction } from "./historie.js";
  */
 
 let editingEvent = null;
+const eventFilters = {
+  period: "all",
+  flyer: "all",
+  visibility: "all",
+  search: ""
+};
 
 let eventsList = null;
 let countAkce = null;
+let filterPeriodBtns = [];
+let filterFlyerBtns = [];
+let filterVisibilityBtns = [];
+let filterSearchInput = null;
+let filterSummaryEl = null;
+let filterResetBtn = null;
 let eventModal = null;
 let eventForm = null;
 let eventModalTitle = null;
@@ -51,14 +64,97 @@ export async function loadEvents() {
   }
 }
 
+function isEventFilterActive() {
+  return (
+    eventFilters.period !== "all" ||
+    eventFilters.flyer !== "all" ||
+    eventFilters.visibility !== "all" ||
+    eventFilters.search !== ""
+  );
+}
+
+function syncEventFilterControls(filteredCount, totalCount) {
+  filterPeriodBtns.forEach((btn) => {
+    const active = btn.dataset.eventPeriod === eventFilters.period;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  filterFlyerBtns.forEach((btn) => {
+    const active = btn.dataset.eventFlyer === eventFilters.flyer;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  filterVisibilityBtns.forEach((btn) => {
+    const active = btn.dataset.eventVisibility === eventFilters.visibility;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  if (filterSearchInput && filterSearchInput.value !== eventFilters.search) {
+    filterSearchInput.value = eventFilters.search;
+  }
+
+  const active = isEventFilterActive();
+  if (filterSummaryEl) {
+    if (active && totalCount > 0) {
+      filterSummaryEl.textContent = `Zobrazeno ${filteredCount} z ${totalCount}`;
+      filterSummaryEl.hidden = false;
+    } else {
+      filterSummaryEl.hidden = true;
+    }
+  }
+  if (filterResetBtn) {
+    filterResetBtn.hidden = !active;
+  }
+}
+
+function matchesEventSearch(ev, searchNorm, searchDigits, searchNoSpaces) {
+  if (normalizeSearchText(ev.name).includes(searchNorm)) return true;
+
+  const formattedRange = formatDateRange(ev.dateStart, ev.dateEnd);
+  const rangeNorm = normalizeSearchText(formattedRange);
+  if (rangeNorm.includes(searchNorm)) return true;
+  if (searchNoSpaces && rangeNorm.replace(/\s+/g, "").includes(searchNoSpaces)) return true;
+  if ((ev.dateStart || "").toLowerCase().includes(searchNorm)) return true;
+  if ((ev.dateEnd || "").toLowerCase().includes(searchNorm)) return true;
+
+  return matchesContactQuery(ev.mail, ev.phone, searchNorm, searchDigits);
+}
+
 export function renderEvents() {
   if (!eventsList) return;
-  if (!state.cachedEvents.length) {
+  const totalCount = state.cachedEvents.length;
+
+  if (!totalCount) {
+    syncEventFilterControls(0, 0);
     eventsList.innerHTML = `<p class="meta" style="padding:.75rem 1rem; margin:0;">Zatím nejsou přidané žádné akce.</p>`;
     return;
   }
 
-  const rowsHtml = state.cachedEvents.map((ev) => {
+  const today = getTodayIso();
+  const searchNorm = normalizeSearchText(eventFilters.search);
+  const searchDigits = normalizeDigits(eventFilters.search);
+  const searchNoSpaces = searchNorm.replace(/\s+/g, "");
+
+  const filteredEvents = state.cachedEvents.filter((ev) => {
+    const endDate = ev.dateEnd || ev.dateStart || "";
+    if (eventFilters.period === "upcoming" && endDate < today) return false;
+    if (eventFilters.period === "past" && endDate >= today) return false;
+    if (eventFilters.flyer === "with" && !ev.flyerUrl) return false;
+    if (eventFilters.flyer === "without" && ev.flyerUrl) return false;
+    if (eventFilters.visibility === "visible" && ev.hide) return false;
+    if (eventFilters.visibility === "hidden" && !ev.hide) return false;
+    if (searchNorm && !matchesEventSearch(ev, searchNorm, searchDigits, searchNoSpaces)) return false;
+    return true;
+  });
+
+  syncEventFilterControls(filteredEvents.length, totalCount);
+
+  if (!filteredEvents.length) {
+    eventsList.innerHTML = `<p class="meta" style="padding:.75rem 1rem; margin:0;">Zvoleným filtrům neodpovídá žádná akce.</p>`;
+    return;
+  }
+
+  const rowsHtml = filteredEvents.map((ev) => {
     const thumbHtml = ev.flyerUrl
       ? `<img src="${escapeHtml(ev.flyerUrl)}" alt="" class="admin-thumb" data-preview-img="${escapeHtml(ev.flyerUrl)}" loading="lazy" title="Kliknutím zobrazíte lísteček">`
       : `<div class="admin-thumb admin-thumb--empty" title="Bez lístečku"><span>–</span></div>`;
@@ -93,7 +189,7 @@ export function renderEvents() {
     `;
   }).join("");
 
-  const mobileCardsHtml = state.cachedEvents.map((ev) => {
+  const mobileCardsHtml = filteredEvents.map((ev) => {
     const thumbHtml = ev.flyerUrl
       ? `<img src="${escapeHtml(ev.flyerUrl)}" alt="" class="admin-thumb" data-preview-img="${escapeHtml(ev.flyerUrl)}" loading="lazy" title="Kliknutím zobrazíte lísteček">`
       : `<div class="admin-thumb admin-thumb--empty" title="Bez lístečku"><span>–</span></div>`;
@@ -120,10 +216,18 @@ export function renderEvents() {
 
   eventsList.innerHTML = `
     <div class="admin-table-wrap">
-      <table class="admin-table">
+      <table class="admin-table admin-table--akce">
+        <colgroup>
+          <col style="width: 4.5rem;">
+          <col>
+          <col style="width: 10.5rem;">
+          <col style="width: 15rem;">
+          <col style="width: 9.5rem;">
+          <col style="width: 9.5rem;">
+        </colgroup>
         <thead>
           <tr>
-            <th style="width: 3.5rem;">Lísteček</th>
+            <th>Lísteček</th>
             <th>Název akce</th>
             <th>Termín</th>
             <th>Kontakt</th>
@@ -345,6 +449,12 @@ function setEventStatus(msg, isError = false) {
 export function initEvents() {
   eventsList = document.getElementById("events-list");
   countAkce = document.getElementById("count-akce");
+  filterPeriodBtns = Array.from(document.querySelectorAll("[data-event-period]"));
+  filterFlyerBtns = Array.from(document.querySelectorAll("[data-event-flyer]"));
+  filterVisibilityBtns = Array.from(document.querySelectorAll("[data-event-visibility]"));
+  filterSearchInput = document.getElementById("filter-events-search");
+  filterSummaryEl = document.getElementById("filter-events-summary");
+  filterResetBtn = document.getElementById("filter-events-reset");
   eventModal = document.getElementById("event-modal");
   eventForm = document.getElementById("event-form");
   eventModalTitle = document.getElementById("event-modal-title");
@@ -364,6 +474,43 @@ export function initEvents() {
 
   evPhoneInput?.addEventListener("input", (e) => {
     e.target.value = formatPhoneNumber(e.target.value);
+  });
+
+  filterPeriodBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const value = btn.dataset.eventPeriod || "all";
+      eventFilters.period = eventFilters.period === value ? "all" : value;
+      renderEvents();
+    });
+  });
+
+  filterFlyerBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const value = btn.dataset.eventFlyer || "all";
+      eventFilters.flyer = eventFilters.flyer === value ? "all" : value;
+      renderEvents();
+    });
+  });
+
+  filterVisibilityBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const value = btn.dataset.eventVisibility || "all";
+      eventFilters.visibility = eventFilters.visibility === value ? "all" : value;
+      renderEvents();
+    });
+  });
+
+  filterSearchInput?.addEventListener("input", (e) => {
+    eventFilters.search = e.target.value;
+    renderEvents();
+  });
+
+  filterResetBtn?.addEventListener("click", () => {
+    eventFilters.period = "all";
+    eventFilters.flyer = "all";
+    eventFilters.visibility = "all";
+    eventFilters.search = "";
+    renderEvents();
   });
 
   document.getElementById("open-event-modal-btn")?.addEventListener("click", () => {

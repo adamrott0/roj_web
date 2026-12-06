@@ -28,8 +28,25 @@
 
 .events-section { max-width: 64rem; }
 .events-heading { margin-top: 1.5rem; padding-bottom: .6rem; border-bottom: 2px solid var(--forest); }
-.events-list { display: grid; gap: .75rem; }
-.event-card { position: relative; overflow: visible; background: var(--white); border: 1px solid var(--line); border-radius: .5rem; }
+.events-list { display: grid; gap: .75rem; animation: rojFadeUp .22s ease; }
+.event-card {
+  position: relative;
+  overflow: visible;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  scroll-margin-top: 6rem;
+  transition: border-color .22s ease, box-shadow .22s ease, background-color .22s ease;
+}
+.event-card:hover {
+  border-color: #c2cfc5;
+  box-shadow: 0 .25rem .85rem rgba(23, 35, 31, .06);
+}
+.event-card--highlighted {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(173, 93, 62, .25);
+  background: #fffdf9;
+}
 .event-card__body {
   position: relative;
   overflow: visible;
@@ -83,7 +100,10 @@
   color: var(--forest);
   border-radius: 50%;
   cursor: pointer;
-  transition: background .15s ease, color .15s ease;
+  transition: background .15s ease, color .15s ease, transform .12s ease;
+}
+.btn-more-dots:active {
+  transform: scale(.93);
 }
 .btn-more-dots:hover,
 .btn-more-dots:focus-visible {
@@ -103,13 +123,23 @@
   border: 1px solid var(--line);
   border-radius: .4rem;
   box-shadow: 0 .5rem 1.5rem rgba(0, 0, 0, .2);
-  min-width: 12rem;
+  min-width: 15.5rem;
+  max-width: calc(100vw - 2rem);
   overflow: visible;
   padding: .35rem 0;
+  transform-origin: top right;
 }
 .event-card__dropdown[hidden] { display: none; }
+.event-card__dropdown:not([hidden]) {
+  animation: rojDropdownIn .2s cubic-bezier(.22, 1, .36, 1);
+}
+.event-card__dropdown.is-closing {
+  animation: rojDropdownOut .15s ease forwards;
+  pointer-events: none;
+}
 .event-card__dropdown-item {
   width: 100%;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: .55rem;
@@ -121,13 +151,48 @@
   font-weight: 500;
   color: var(--ink);
   text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
   transition: background .12s ease;
+}
+.event-card__dropdown-item svg {
+  flex-shrink: 0;
 }
 .event-card__dropdown-item:hover,
 .event-card__dropdown-item:focus-visible {
   background: var(--moss);
   color: var(--forest);
+}
+.event-card__dropdown-sep {
+  height: 1px;
+  background: var(--line);
+  margin: .3rem 0;
+}
+
+/* Plovoucí potvrzení po zkopírování odkazu na akci */
+.akce-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 1.5rem;
+  z-index: 60;
+  transform: translate(-50%, .75rem);
+  padding: .65rem 1.15rem;
+  border-radius: 999px;
+  background: var(--forest);
+  color: var(--white);
+  font-size: .9rem;
+  font-weight: 600;
+  box-shadow: 0 .5rem 1.5rem rgba(0, 0, 0, .25);
+  max-width: calc(100vw - 2rem);
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .2s ease, transform .2s ease;
+}
+.akce-toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
 }
 
 /* Sekce akcí jako rozbalovací akordeon */
@@ -175,11 +240,26 @@ details.events-group .events-heading {
 summary.events-group__header:hover .events-group__icon {
   background: #d4e2d8;
 }
-details.events-group[open] .events-group__icon {
+details.events-group[open]:not(.is-closing) .events-group__icon {
   transform: rotate(180deg);
 }
 .events-group__content {
   margin-top: 1.25rem;
+}
+.calendar-section iframe {
+  margin: 0 auto;
+}
+.calendar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: .55rem;
+  margin-top: .95rem;
+  margin-bottom: 0;
+}
+.events-action-btn {
+  gap: .4rem;
 }
 
 @media (max-width: 54rem) {
@@ -197,4 +277,21 @@ details.events-group[open] .events-group__icon {
   .event-card__details { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; margin-top: .25rem; }
   .event-card__actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .65rem; }
   .event-card__actions .event-card__button { flex: 1 1 auto; text-align: center; }
+  .event-card--no-flyer .event-card__body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .2rem .5rem;
+  }
+  .event-card--no-flyer .event-card__actions {
+    margin-top: 0;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+@media (max-width: 24rem) {
+  .event-card__dropdown-item {
+    white-space: normal;
+  }
 }

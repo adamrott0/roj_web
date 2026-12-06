@@ -93,12 +93,13 @@ button:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); out
   top: 0;
   z-index: 10;
   width: 100%;
+  min-height: calc(4rem + 1px);
+  pointer-events: none;
 }
 
 .site-header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
+  position: relative;
+  pointer-events: auto;
   width: 100%;
   background: rgba(245, 244, 238, .94);
   border-bottom: 1px solid var(--line);
@@ -196,12 +197,18 @@ button:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); out
   width: 1.1rem;
   height: 2px;
   background: currentColor;
+  transition: transform .2s ease, opacity .15s ease;
+  transform-origin: center;
 }
 
 @media (max-width: 44rem) {
+  [data-component="header"] { min-height: calc(4.25rem + 1px); }
   .site-header__inner { min-height: 4.25rem; gap: .75rem; }
   .site-header.is-scrolled .site-header__inner { min-height: 3.1rem; }
   .menu-toggle { display: inline-flex; align-items: center; }
+  body.menu-open .menu-toggle__icon span:nth-child(1) { transform: translateY(.34rem) rotate(45deg); }
+  body.menu-open .menu-toggle__icon span:nth-child(2) { opacity: 0; }
+  body.menu-open .menu-toggle__icon span:nth-child(3) { transform: translateY(-.34rem) rotate(-45deg); }
   .site-navigation {
     display: none;
     position: absolute;
@@ -213,7 +220,11 @@ button:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); out
     border-bottom: 1px solid var(--line);
     background: var(--paper);
   }
-  .menu-open .site-navigation { display: flex; }
+  .menu-open .site-navigation {
+    display: flex;
+    animation: rojDropdownIn .18s ease;
+    transform-origin: top center;
+  }
   .site-navigation a { padding: .7rem 0; border-bottom: 1px solid var(--line); }
 }
 
@@ -279,6 +290,14 @@ body.modal-open {
   outline: none;
 }
 .modal[hidden] { display: none; }
+.modal:not([hidden]) {
+  animation: rojFadeIn .2s ease;
+}
+.modal:not([hidden]) .modal-form-card,
+.modal:not([hidden]) .confirm-modal__card,
+.modal:not([hidden]) .modal__panel {
+  animation: rojModalIn .22s cubic-bezier(.22, 1, .36, 1);
+}
 .modal__panel { position: relative; display: flex; max-width: 100%; max-height: 100%; }
 .modal__image {
   display: block;
@@ -475,6 +494,18 @@ body.modal-open {
   margin: 0 !important;
   opacity: .88;
 }
+.footer-billing__link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(164, 181, 170, .45);
+  text-underline-offset: 2px;
+  transition: color .15s ease, text-decoration-color .15s ease;
+}
+.footer-billing__link:hover,
+.footer-billing__link:focus-visible {
+  color: var(--white);
+  text-decoration-color: var(--white);
+}
 .footer-billing__copyright {
   margin: .45rem 0 0 0 !important;
   font-size: .78rem;
@@ -494,4 +525,28 @@ body.modal-open {
     text-align: left;
     max-width: 100%;
   }
+}
+
+/* ==========================================================================
+   Sdílené animace
+   ========================================================================== */
+@keyframes rojFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes rojFadeUp {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes rojModalIn {
+  from { opacity: 0; transform: translateY(8px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes rojDropdownIn {
+  from { opacity: 0; transform: translateY(-6px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes rojDropdownOut {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-6px) scale(.96); }
 }
