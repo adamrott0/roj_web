@@ -2,30 +2,6 @@
    Sekce Akce (karty akcí, akordeony, dropdown menu)
    ========================================================================== */
 
-.events-table { max-width: 64rem; margin: 2rem auto 0; border-top: 1px solid var(--line); }
-.event-row {
-  display: grid;
-  grid-template-columns: minmax(12rem, 1.4fr) minmax(8rem, .8fr) minmax(12rem, 1.2fr) auto;
-  gap: 1rem;
-  align-items: center;
-  padding: 1rem 0;
-  border-bottom: 1px solid var(--line);
-}
-.event-row__title { font-weight: 600; }
-.event-row__contact { color: var(--muted); font-size: .95rem; }
-.event-row__contact a { display: block; }
-.event-row__button {
-  justify-self: end;
-  padding: .55rem .8rem;
-  border: 1px solid var(--forest);
-  border-radius: .2rem;
-  color: var(--white);
-  background: var(--forest);
-  font: inherit;
-  cursor: pointer;
-}
-.event-row__button:hover, .event-row__button:focus-visible { background: var(--accent); border-color: var(--accent); }
-
 .events-section { max-width: 64rem; }
 .events-heading { margin-top: 1.5rem; padding-bottom: .6rem; border-bottom: 2px solid var(--forest); }
 .events-list { display: grid; gap: .75rem; animation: rojFadeUp .22s ease; }
@@ -262,16 +238,7 @@ details.events-group[open]:not(.is-closing) .events-group__icon {
   gap: .4rem;
 }
 
-@media (max-width: 54rem) {
-  .event-row { grid-template-columns: 1fr 1fr; }
-  .event-row__contact { grid-column: 1 / 2; }
-  .event-row__button { grid-column: 2; grid-row: 1 / span 2; }
-}
-
 @media (max-width: 44rem) {
-  .event-row { display: block; }
-  .event-row > * { margin-top: .35rem; }
-  .event-row__button { margin-top: .75rem; }
   .event-card__body { display: block; padding: .7rem .8rem; }
   .event-card__date { display: block; margin-top: .25rem; }
   .event-card__details { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; margin-top: .25rem; }

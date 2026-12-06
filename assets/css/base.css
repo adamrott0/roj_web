@@ -247,16 +247,10 @@ main p { margin-top: .55rem; margin-bottom: .55rem; }
 main ul { padding-left: 1.3rem; }
 main iframe { display: block; width: 100%; max-width: 50rem; min-height: 32rem; margin: 2rem auto; border: 1px solid var(--line); }
 main hr { max-width: 48rem; border: 0; border-top: 1px solid var(--line); margin: 1.5rem auto; }
-main picture, main .b-img-w, main .b-img-c { display: block; }
+main picture { display: block; }
 main .content-section > picture { width: min(100%, 32rem); margin: 1.5rem auto; }
 main .content-section > picture img { width: 100%; }
-main .b-img-c { max-width: 52rem; margin: 1rem auto; }
-main .b-img-c img { width: 100%; object-fit: contain; }
-main .b-btn-c { margin: 1rem auto; text-align: center; }
-main .b-btn-l { display: inline-block; padding: .75rem 1rem; color: var(--white); background: var(--forest); text-decoration: none; border-radius: .2rem; }
 
-.dynamic-section { padding: 1rem 0; }
-.dynamic-section h2 { margin-top: 0; text-align: center; }
 .data-status { color: var(--muted); text-align: center; }
 .data-status.is-error { color: #a3362f; }
 
@@ -338,9 +332,7 @@ body.modal-open {
 }
 
 /* Jednotná zavírací tlačítka ve všech modálech */
-.modal__close-btn,
-.modal-close-btn,
-.modal__close {
+.modal__close-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -356,17 +348,14 @@ body.modal-open {
   flex-shrink: 0;
 }
 .modal__close-btn:hover,
-.modal__close-btn:focus-visible,
-.modal-close-btn:hover,
-.modal-close-btn:focus-visible {
+.modal__close-btn:focus-visible {
   background: var(--moss);
   color: var(--forest);
   transform: scale(1.05);
 }
 .modal__close-btn svg { display: block; }
 
-.modal__close-btn--floating,
-.modal__close {
+.modal__close-btn--floating {
   position: absolute;
   top: .6rem;
   right: .6rem;
@@ -376,9 +365,7 @@ body.modal-open {
   box-shadow: 0 .25rem .75rem rgba(0, 0, 0, .25);
 }
 .modal__close-btn--floating:hover,
-.modal__close-btn--floating:focus-visible,
-.modal__close:hover,
-.modal__close:focus-visible {
+.modal__close-btn--floating:focus-visible {
   background: var(--accent);
   color: var(--white);
 }
@@ -395,8 +382,7 @@ body.modal-open {
 
 @media (max-width: 44rem) {
   .modal { padding: 1rem; }
-  .modal__close-btn--floating,
-  .modal__close { top: .25rem; right: .25rem; }
+  .modal__close-btn--floating { top: .25rem; right: .25rem; }
   #image-modal .modal__close-btn--floating { top: .6rem; right: .6rem; }
 }
 
@@ -512,7 +498,6 @@ body.modal-open {
   opacity: .75;
 }
 .site-footer p { margin: 0; }
-.site-footer__note { color: #b6c4bb; }
 
 @media (max-width: 44rem) {
   .site-footer__inner {

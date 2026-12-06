@@ -1,12 +1,12 @@
-import { db, auth } from "./firebase-config.js";
+import { db, auth, isTesting } from "./firebase-config.js";
 import {
   GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
-  doc, getDoc, setDoc, serverTimestamp
+  collection, doc, getDoc, getDocs, setDoc, writeBatch, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { state, SUPERADMIN_EMAIL, updateUserBar } from "./admin/stav.js";
-import { initSharedModals } from "./admin/dialogy.js";
+import { initSharedModals, confirmAction } from "./admin/dialogy.js";
 import { initEvents, loadEvents, renderEvents } from "./admin/akce.js";
 import { initLeaders, loadLeaders, renderLeaders } from "./admin/vedeni.js";
 import { initAdmins, loadAdmins } from "./admin/spravci.js";
@@ -22,6 +22,9 @@ const loginView = document.getElementById("login-view");
 const adminView = document.getElementById("admin-view");
 const userBar = document.getElementById("user-bar");
 const authError = document.getElementById("auth-error");
+const syncTestDataBtn = document.getElementById("sync-test-data-btn");
+const SYNC_TEST_BTN_LABEL = "Nakopírovat ostrá data do testu";
+let syncBtnResetTimer = null;
 
 const tabBtnAkce = document.getElementById("tab-btn-akce");
 const tabBtnVedeni = document.getElementById("tab-btn-vedeni");
@@ -84,6 +87,72 @@ tabBtnVedeni?.addEventListener("click", () => switchTab("vedeni"));
 tabBtnAdmins?.addEventListener("click", () => switchTab("admins"));
 tabBtnLog?.addEventListener("click", () => switchTab("log"));
 
+async function copyProdCollectionToTest(baseName, stripPathField) {
+  const testName = `test_${baseName}`;
+  const [prodSnap, testSnap] = await Promise.all([
+    getDocs(collection(db, baseName)),
+    getDocs(collection(db, testName))
+  ]);
+
+  const ops = [];
+  testSnap.docs.forEach((d) => {
+    ops.push((batch) => batch.delete(doc(db, testName, d.id)));
+  });
+  prodSnap.docs.forEach((d) => {
+    const data = { ...d.data() };
+    // Bezpečnostní pojistka: zkopírovaný záznam si nesmí držet cestu k produkčnímu souboru ve Storage
+    if (stripPathField && data[stripPathField]) {
+      data[stripPathField] = "";
+    }
+    ops.push((batch) => batch.set(doc(db, testName, d.id), data));
+  });
+
+  const BATCH_CHUNK = 400;
+  for (let i = 0; i < ops.length; i += BATCH_CHUNK) {
+    const batch = writeBatch(db);
+    ops.slice(i, i + BATCH_CHUNK).forEach((applyOp) => applyOp(batch));
+    await batch.commit();
+  }
+
+  return prodSnap.docs.length;
+}
+
+syncTestDataBtn?.addEventListener("click", async () => {
+  if (!isTesting || !state.currentUser) return;
+
+  const ok = await confirmAction(
+    "Nakopírovat ostrá data do testu?",
+    "Stávající záznamy v testovacích kolekcích (test_akce a test_vedeni) budou nahrazeny čerstvou kopií ostrých dat. Ostrá databáze ani nahrané obrázky ve Storage se nijak nezmění."
+  );
+  if (!ok) return;
+
+  clearTimeout(syncBtnResetTimer);
+  syncTestDataBtn.disabled = true;
+  syncTestDataBtn.textContent = "Kopíruji ostrá data…";
+
+  let copiedOk = false;
+  try {
+    const [akceCount, vedeniCount] = await Promise.all([
+      copyProdCollectionToTest("akce", "flyerPath"),
+      copyProdCollectionToTest("vedeni", "photoPath")
+    ]);
+    await Promise.all([loadEvents(), loadLeaders()]);
+    copiedOk = true;
+    syncTestDataBtn.textContent = `Nakopírováno ✓ (${akceCount} akcí, ${vedeniCount} vedoucích)`;
+    syncBtnResetTimer = setTimeout(() => {
+      syncTestDataBtn.textContent = SYNC_TEST_BTN_LABEL;
+    }, 3500);
+  } catch (err) {
+    console.error("Chyba při kopírování ostrých dat do testu:", err);
+    alert("Nepodařilo se nakopírovat ostrá data do testu: " + err.message);
+  } finally {
+    syncTestDataBtn.disabled = false;
+    if (!copiedOk) {
+      syncTestDataBtn.textContent = SYNC_TEST_BTN_LABEL;
+    }
+  }
+});
+
 document.getElementById("login-btn")?.addEventListener("click", async () => {
   if (authError) authError.hidden = true;
   try {
@@ -101,6 +170,7 @@ onAuthStateChanged(auth, async (user) => {
     if (loginView) loginView.hidden = false;
     if (adminView) adminView.hidden = true;
     if (userBar) userBar.hidden = true;
+    if (syncTestDataBtn) syncTestDataBtn.hidden = true;
     return;
   }
 
@@ -119,6 +189,7 @@ onAuthStateChanged(auth, async (user) => {
   if (loginView) loginView.hidden = true;
   if (adminView) adminView.hidden = false;
   if (userBar) userBar.hidden = false;
+  if (syncTestDataBtn) syncTestDataBtn.hidden = !isTesting;
 
   // Pokud je přihlášen Superadmin, zkontrolujeme zda existuje jeho dokument v admins a případně ho automaticky inicializujeme
   if (user.email?.toLowerCase() === SUPERADMIN_EMAIL) {

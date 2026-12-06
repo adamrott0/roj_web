@@ -140,46 +140,6 @@
 /* ==========================================================================
    Fotogalerie
    ========================================================================== */
-.galerie-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
-  max-width: 72rem;
-  margin: 0 auto;
-  animation: rojFadeUp .22s ease;
-}
-.album-karta {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  color: inherit;
-  background: var(--white);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  text-decoration: none;
-  transition: transform .2s ease, box-shadow .2s ease;
-}
-.album-karta:hover, .album-karta:focus-visible {
-  color: inherit;
-  transform: translateY(-4px);
-  box-shadow: 0 .75rem 1.5rem rgba(23, 35, 31, .14);
-}
-.album-nahled { overflow: hidden; background: var(--moss); }
-.album-nahled img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; }
-.album-obsah { padding: 16px; }
-.album-nadpis { margin: 0; color: var(--ink); font-size: 1.15rem; line-height: 1.25; }
-.album-popis {
-  display: -webkit-box;
-  overflow: hidden;
-  margin: .5rem 0 0;
-  color: var(--muted);
-  font-size: .9rem;
-  line-height: 1.45;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-}
-.galerie-grid--error { display: block; padding: 2rem; color: #a3362f; text-align: center; }
 .rajce-albums-view {
   display: block !important;
   width: 100%;
@@ -205,12 +165,7 @@
 .rajce-album-name a { color: var(--forest); font-size: 1.1rem; font-weight: 600; }
 .rajce-album-meta, .rajce-album-description { color: var(--muted); font-size: .9rem; }
 
-@media (max-width: 54rem) {
-  .galerie-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
 @media (max-width: 44rem) {
-  .galerie-grid { grid-template-columns: 1fr; }
   .rajce-albums-view tbody { display: block !important; }
   .rajce-albums-view, .rajce-albums-view tbody, .rajce-albums-view tr, .rajce-albums-view td { width: 100% !important; }
   .rajce-albums-view-item { display: block !important; }

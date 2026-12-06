@@ -18,11 +18,14 @@
   <main>
     <div class="admin-wrap">
       <div class="admin-topbar">
-        <div>
+        <div class="admin-topbar__left">
           <h1 style="margin:0; font-size:1.5rem;">Administrace</h1>
+          <button id="sync-test-data-btn" class="btn secondary btn-sm" type="button" hidden title="Nahradí testovací akce a vedení čerstvou kopií ostrých dat (ostrá databáze ani soubory ve Storage se nezmění)">
+            Nakopírovat ostrá data do testu
+          </button>
         </div>
         <div id="user-bar" hidden>
-          <span id="user-email" class="meta" style="margin-right:.75rem;"></span>
+          <span class="meta admin-user-label">Přihlášen/a: <strong id="user-email"></strong></span>
           <button id="logout-btn" class="btn secondary" type="button">Odhlásit</button>
         </div>
       </div>

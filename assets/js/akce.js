@@ -3,6 +3,14 @@ import {
   collection, getDocs, query, orderBy
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { escapeHtml, formatDateRange, getTodayIso, sanitizeFilename, downloadImage } from "./utils.js";
+import {
+  GOOGLE_CALENDAR_SUBSCRIBE_URL,
+  ICAL_SUBSCRIBE_URL,
+  buildGoogleCalendarUrl,
+  downloadIcsEvents,
+  downloadEventIcs,
+  shareEvent
+} from "./kalendar.js";
 import { openLightbox } from "./lightbox.js";
 
 const CHEVRON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="18" height="18" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>`;
@@ -15,202 +23,8 @@ const ICS_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 
 const DOWNLOAD_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>`;
 
-const GOOGLE_CALENDAR_ID = "c_fda25uk1ll4t7rj9832db4rbo0@group.calendar.google.com";
-const GOOGLE_CALENDAR_CID = "Y19mZGEyNXVrMWxsNHQ3cmo5ODMyZGI0cmJvMEBncm91cC5jYWxlbmRhci5nb29nbGUuY29t";
-const GOOGLE_CALENDAR_SUBSCRIBE_URL = `https://calendar.google.com/calendar/u/0/r?cid=${GOOGLE_CALENDAR_CID}`;
-const ICAL_SUBSCRIBE_URL = `webcal://calendar.google.com/calendar/ical/${encodeURIComponent(GOOGLE_CALENDAR_ID)}/public/basic.ics`;
-
 let eventsPromise = null;
-let toastTimer = null;
 let highlightTimer = null;
-
-function getEventShareUrl(event) {
-  return `${window.location.origin}${window.location.pathname}#akce-${event.id}`;
-}
-
-function parseIsoParts(iso) {
-  if (!iso || typeof iso !== "string") return null;
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
-  if (!match) return null;
-  const y = Number(match[1]);
-  const m = Number(match[2]);
-  const d = Number(match[3]);
-  if (!y || m < 1 || m > 12 || d < 1 || d > 31) return null;
-  return [y, m, d];
-}
-
-function formatYmdCompact(y, m, d) {
-  return `${String(y).padStart(4, "0")}${String(m).padStart(2, "0")}${String(d).padStart(2, "0")}`;
-}
-
-function getCalendarDateBounds(event) {
-  const startParts = parseIsoParts(event.dateStart);
-  if (!startParts) return null;
-  const endParts = parseIsoParts(event.dateEnd) || startParts;
-
-  // Vše v UTC, aby přechod na letní/zimní čas neposunul den konce události (DTEND je exkluzivní +1 den)
-  const [sy, sm, sd] = startParts;
-  const [ey, em, ed] = endParts;
-  const exclusiveEnd = new Date(Date.UTC(ey, em - 1, ed + 1));
-
-  return {
-    startCompact: formatYmdCompact(sy, sm, sd),
-    endCompact: formatYmdCompact(
-      exclusiveEnd.getUTCFullYear(),
-      exclusiveEnd.getUTCMonth() + 1,
-      exclusiveEnd.getUTCDate()
-    )
-  };
-}
-
-function buildEventDescription(event) {
-  const lines = [];
-  if (event.mail) lines.push(`Kontakt e-mail: ${event.mail}`);
-  if (event.phone) lines.push(`Kontakt telefon: ${event.phone}`);
-  lines.push(`Podrobnosti: ${getEventShareUrl(event)}`);
-  return lines.join("\n");
-}
-
-function buildGoogleCalendarUrl(event) {
-  const bounds = getCalendarDateBounds(event);
-  if (!bounds) return "";
-  const params = new URLSearchParams({
-    action: "TEMPLATE",
-    text: event.name || "Akce Oddílu ROJ",
-    dates: `${bounds.startCompact}/${bounds.endCompact}`,
-    details: buildEventDescription(event)
-  });
-  return `https://calendar.google.com/calendar/render?${params.toString()}`;
-}
-
-function escapeIcsText(str) {
-  return String(str || "")
-    .replace(/\\/g, "\\\\")
-    .replace(/;/g, "\\;")
-    .replace(/,/g, "\\,")
-    .replace(/\r?\n/g, "\\n");
-}
-
-function formatIcsUtcStamp() {
-  return new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
-}
-
-function buildVEventLines(event, stamp) {
-  const bounds = getCalendarDateBounds(event);
-  if (!bounds) return null;
-
-  const shareUrl = getEventShareUrl(event);
-  return [
-    "BEGIN:VEVENT",
-    `UID:akce-${event.id}@oddil-roj.cz`,
-    `DTSTAMP:${stamp}`,
-    `DTSTART;VALUE=DATE:${bounds.startCompact}`,
-    `DTEND;VALUE=DATE:${bounds.endCompact}`,
-    `SUMMARY:${escapeIcsText(event.name || "Akce Oddílu ROJ")}`,
-    `DESCRIPTION:${escapeIcsText(buildEventDescription(event))}`,
-    `URL:${shareUrl}`,
-    "END:VEVENT"
-  ];
-}
-
-function downloadIcsEvents(events, filename) {
-  const stamp = formatIcsUtcStamp();
-  const veventLines = [];
-  events.forEach((ev) => {
-    const block = buildVEventLines(ev, stamp);
-    if (block) veventLines.push(...block);
-  });
-  if (!veventLines.length) return;
-
-  const icsLines = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//Oddil ROJ//Akce//CS",
-    "CALSCALE:GREGORIAN",
-    ...veventLines,
-    "END:VCALENDAR",
-    ""
-  ];
-
-  const blob = new Blob([icsLines.join("\r\n")], { type: "text/calendar;charset=utf-8" });
-  const blobUrl = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = blobUrl;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-}
-
-function downloadEventIcs(event) {
-  downloadIcsEvents([event], `${sanitizeFilename(event.name || "akce")}_oddil_roj.ics`);
-}
-
-function showAkceToast(message) {
-  let toast = document.querySelector(".akce-toast");
-  if (!toast) {
-    toast = createElement("div", "akce-toast");
-    toast.setAttribute("role", "status");
-    toast.setAttribute("aria-live", "polite");
-    document.body.append(toast);
-  }
-  toast.textContent = message;
-  toast.classList.add("is-visible");
-
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    toast.classList.remove("is-visible");
-  }, 2600);
-}
-
-async function copyTextToClipboard(text) {
-  if (navigator.clipboard && window.isSecureContext) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.opacity = "0";
-  document.body.append(textarea);
-  textarea.select();
-  const ok = document.execCommand("copy");
-  textarea.remove();
-  if (!ok) {
-    throw new Error("Kopírování do schránky selhalo.");
-  }
-}
-
-async function shareEvent(event) {
-  const url = getEventShareUrl(event);
-  const dateText = formatDateRange(event.dateStart, event.dateEnd);
-  const shareText = dateText
-    ? `${event.name} (${dateText}) – Oddíl ROJ`
-    : `${event.name} – Oddíl ROJ`;
-
-  if (typeof navigator.share === "function") {
-    try {
-      await navigator.share({
-        title: event.name || "Akce Oddílu ROJ",
-        text: shareText,
-        url
-      });
-      return;
-    } catch (err) {
-      if (err && err.name === "AbortError") return;
-    }
-  }
-
-  try {
-    await copyTextToClipboard(url);
-    showAkceToast("Odkaz na akci byl zkopírován ✓");
-  } catch (err) {
-    console.warn("Nepodařilo se zkopírovat odkaz:", err);
-    showAkceToast("Odkaz se nepodařilo zkopírovat.");
-  }
-}
 
 function focusEventFromHash() {
   const rawHash = window.location.hash;

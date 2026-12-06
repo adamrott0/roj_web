@@ -7,10 +7,31 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: .75rem 1rem;
   margin-bottom: 1rem;
   padding-bottom: 1rem;
   border-bottom: 1px solid var(--line);
+}
+.admin-topbar__left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .55rem .9rem;
+}
+#user-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem .75rem;
+}
+.admin-user-label {
+  color: var(--muted);
+  font-size: .88rem;
+}
+.admin-user-label strong {
+  color: var(--ink);
+  font-weight: 600;
 }
 
 /* Záložky v administraci - VŽDY vedle sebe bez posuvníku */
