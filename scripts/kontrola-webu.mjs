@@ -269,9 +269,9 @@ async function runPageSpecificChecks(page, pageDef, scope, errors) {
       return;
     }
 
-    const dotsCount = await page.locator("#akce-seznam .btn-more-dots").count();
+    const dotsCount = await page.locator("#akce-seznam .btn-more-dots:visible").count();
     if (dotsCount > 0) {
-      const firstDots = page.locator("#akce-seznam .btn-more-dots").first();
+      const firstDots = page.locator("#akce-seznam .btn-more-dots:visible").first();
       await firstDots.scrollIntoViewIfNeeded();
       await firstDots.click();
       const dropdownVisible = await page.locator(".event-card__dropdown:not([hidden])").first().isVisible();
@@ -281,7 +281,7 @@ async function runPageSpecificChecks(page, pageDef, scope, errors) {
       await page.keyboard.press("Escape");
     }
 
-    const flyerBtn = page.locator("#akce-seznam .event-card__button").first();
+    const flyerBtn = page.locator("#akce-seznam .event-card__button:visible").first();
     if (await flyerBtn.count()) {
       await flyerBtn.scrollIntoViewIfNeeded();
       await flyerBtn.click();
@@ -315,14 +315,36 @@ async function runPageSpecificChecks(page, pageDef, scope, errors) {
 
 async function scrollAndWarmLazyImages(page) {
   await page.evaluate(async () => {
+    const imgs = Array.from(document.querySelectorAll("img")).filter((img) => {
+      if (img.closest(".rajce-albums-view")) return false;
+      const src = img.currentSrc || img.getAttribute("src") || "";
+      return src && !src.includes("rajce");
+    });
+
+    imgs.forEach((img) => {
+      if (img.loading === "lazy") img.loading = "eager";
+    });
+
     const step = Math.max(300, Math.floor(window.innerHeight * 0.8));
     for (let y = 0; y < document.body.scrollHeight; y += step) {
       window.scrollTo(0, y);
       await new Promise((r) => setTimeout(r, 120));
     }
     window.scrollTo(0, 0);
+
+    const waitAll = Promise.all(imgs.map((img) => {
+      if (img.complete) return Promise.resolve();
+      return new Promise((resolve) => {
+        img.addEventListener("load", resolve, { once: true });
+        img.addEventListener("error", resolve, { once: true });
+      });
+    }));
+
+    await Promise.race([
+      waitAll,
+      new Promise((resolve) => setTimeout(resolve, 8000))
+    ]);
   });
-  await page.waitForTimeout(500);
 }
 
 async function checkSinglePageViewport(browser, pageDef, viewport, allErrors, allWarnings) {

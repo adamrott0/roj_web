@@ -23,12 +23,12 @@ jobs:
 
     steps:
       - name: Stažení repozitáře
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Nastavení Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: "22"
+          node-version: "24"
 
       - name: Instalace Playwright a Chromia
         run: |
@@ -37,7 +37,8 @@ jobs:
 
       - name: Spuštění kontroly webu
         env:
-          SITE_URL: ${{ inputs.site_url || 'https://www.oddil-roj.cz' }}
+          # Dočasně na testing URL – před mergem do main vrátit na https://www.oddil-roj.cz
+          SITE_URL: ${{ inputs.site_url || 'https://roj-web-testing.vercel.app' }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_FROM: ${{ secrets.RESEND_FROM }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
@@ -48,7 +49,7 @@ jobs:
 
       - name: Uložení screenshotů (30 dní)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: screenshoty-kontroly-${{ github.run_number }}
           path: artifacts/screenshots

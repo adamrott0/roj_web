@@ -285,6 +285,10 @@ export function initNightMode() {
     targetX = cx;
     targetY = cy;
     maybeSavePointer(cx, cy, true);
+
+    if (active && isGallery && !event.target?.closest("a, button, input, select, textarea, summary")) {
+      triggerFirePokeBurst(event.clientX, event.clientY);
+    }
   }
 
   function onPageHide() {
@@ -313,8 +317,11 @@ export function initNightMode() {
     document.removeEventListener("keydown", onKeyDown);
   }
 
-  function spawnSpark(fireX, fireY, isBurst = false) {
-    if (sparks.length >= MAX_SPARKS) return;
+  function spawnSpark(fireX, fireY, isBurst = false, force = false, jitter = 26) {
+    if (sparks.length >= MAX_SPARKS) {
+      if (!force) return;
+      sparks.shift();
+    }
     const angle = Math.random() * Math.PI * 2;
     const speed = isBurst
       ? 280 + Math.random() * 260
@@ -323,8 +330,8 @@ export function initNightMode() {
       ? 1.6 + Math.random() * 1.6
       : 1.4 + Math.random() * 1.4;
     const drag = isBurst ? 0.38 : 0.54;
-    const jitterX = (Math.random() - 0.5) * 26;
-    const jitterY = (Math.random() - 0.5) * 26;
+    const jitterX = (Math.random() - 0.5) * jitter;
+    const jitterY = (Math.random() - 0.5) * jitter;
 
     sparks.push({
       x: fireX + window.scrollX + jitterX,
@@ -339,6 +346,23 @@ export function initNightMode() {
       wobbleFreq: 3.5 + Math.random() * 4.5,
       wobblePhase: Math.random() * Math.PI * 2
     });
+  }
+
+  function triggerFirePokeBurst(clickX, clickY) {
+    if (!active || !isGallery || fadeTarget === 0) return;
+    const firePos = getBonfireViewportPos(heroEl, heroImg, viewW, viewH);
+    if (!firePos.visible) return;
+
+    const beamR = clamp(Math.min(viewW, viewH) * 0.24, 130, 210);
+    if (Math.hypot(clickX - firePos.x, clickY - firePos.y) >= beamR * 0.72) return;
+
+    const count = 9 + Math.floor(Math.random() * 6);
+    for (let i = 0; i < count; i++) {
+      spawnSpark(clickX, clickY, Math.random() < 0.75, true, 10);
+    }
+
+    idleFlicker = 1;
+    idleFlickerTarget = 1;
   }
 
   function updateSparks(dt, firePos) {
