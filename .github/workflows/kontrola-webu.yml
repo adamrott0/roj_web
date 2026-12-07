@@ -1,10 +1,6 @@
 name: Týdenní kontrola webu
 
 on:
-  push:
-    # Dočasně pro vyzkoušení z větve testing (po otestování odstranit)
-    branches:
-      - testing
   schedule:
     # Každé pondělí v 03:00 UTC (05:00 letního / 04:00 zimního času)
     - cron: "0 3 * * 1"
@@ -37,8 +33,7 @@ jobs:
 
       - name: Spuštění kontroly webu
         env:
-          # Dočasně na testing URL – před mergem do main vrátit na https://www.oddil-roj.cz
-          SITE_URL: ${{ inputs.site_url || 'https://roj-web-testing.vercel.app' }}
+          SITE_URL: ${{ inputs.site_url || 'https://www.oddil-roj.cz' }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_FROM: ${{ secrets.RESEND_FROM }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

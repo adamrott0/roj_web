@@ -145,10 +145,14 @@ button:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); out
 }
 .brand__name {
   font-size: 1.15rem;
+  white-space: nowrap;
   transition: font-size .25s ease;
 }
 .site-header.is-scrolled .brand__name {
   font-size: 1.05rem;
+}
+.testing-banner {
+  display: none;
 }
 .badge-testing {
   display: inline-block;
@@ -159,6 +163,7 @@ button:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); out
   background: var(--accent);
   color: var(--white);
   line-height: 1.2;
+  white-space: nowrap;
   text-decoration: none;
 }
 .site-navigation {
@@ -203,6 +208,20 @@ button:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); out
 
 @media (max-width: 44rem) {
   [data-component="header"] { min-height: calc(4.25rem + 1px); }
+  body.is-testing-mode [data-component="header"] { min-height: calc(4.25rem + 1.35rem + 1px); }
+  .brand .badge-testing { display: none !important; }
+  .testing-banner:not([hidden]) {
+    display: block;
+    width: 100%;
+    padding: .2rem .75rem;
+    background: var(--accent);
+    color: var(--white);
+    font-size: .72rem;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-align: center;
+    line-height: 1.25;
+  }
   .site-header__inner { min-height: 4.25rem; gap: .75rem; }
   .site-header.is-scrolled .site-header__inner { min-height: 3.1rem; }
   .menu-toggle { display: inline-flex; align-items: center; }

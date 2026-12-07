@@ -1,29 +1,157 @@
 rules_version = '2';
 
+// ===============================================================
+// Předpokládaný datový model (Assumed Data Model)
+// ===============================================================
+//
+// Kolekce: admins
+// ID dokumentu: {email} (malými písmeny, shodné s e-mailem Google účtu)
+// Pole:
+//   - email: string (volitelné při ruční migraci, max 254 znaků, shodné s ID dokumentu, neměnné)
+//   - name: string (volitelné, max 200 znaků)
+//   - isSuperadmin: bool (volitelné, výchozí false – určuje Hlavního správce)
+//   - editedAt: timestamp (volitelné, čas poslední úpravy)
+//   - editedBy: string (volitelné, max 254 znaků, e-mail upravujícího správce)
+//
+// Kolekce: log, test_log
+// ID dokumentu: {docId} (automaticky generované)
+// Pole:
+//   - createdAt: timestamp (povinné, neměnné)
+//   - userEmail: string (povinné, 3–254 znaků, na create shodné s přihlášeným uživatelem, neměnné)
+//   - action: string (povinné, 'create' | 'update' | 'delete')
+//   - targetType: string (povinné, 'akce' | 'vedeni' | 'admin' | 'oznameni' | 'system')
+//   - targetName: string (volitelné, max 500 znaků)
+//   - details: string (volitelné, max 5000 znaků)
+//   - changes: list (volitelné, max 100 položek)
+//
+// Kolekce: akce, test_akce, vedeni, test_vedeni, tabor, test_tabor
+//   - veřejně čitelné pro prezentaci na webu, zápis pouze pro ověřené správce (isAdmin)
+//
+// Kolekce: admin
+//   - konfigurace oznámení (admin/notifikace): čtení pro isAdmin, zápis pouze pro isSuperadmin
+//   - stav hlídače lístečků (admin/hlidac_listecku): čtení pro isAdmin, klientský zápis zakázán (pouze Cloud Functions)
+//   - ověřovací brána (admin/access) a ostatní dokumenty: čtení pro isAdmin, zápis pouze pro isSuperadmin
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isSuperadmin() {
-      return request.auth != null
-        && request.auth.token.email_verified == true
-        && request.auth.token.email.lower() == 'adam.rott@modrykruh.cz';
+
+    // ===============================================================
+    // Pomocné funkce (Helper Functions)
+    // ===============================================================
+
+    // Ověření přihlášeného uživatele
+    function isAuthenticated() {
+      return request.auth != null;
     }
 
+    // Ověření, že přihlášený uživatel má ověřený e-mail a existuje v kolekci admins
     function isAdmin() {
-      return request.auth != null
+      return isAuthenticated()
         && request.auth.token.email_verified == true
-        && (
-          isSuperadmin()
-          || exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()))
-        );
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()));
     }
+
+    // Dynamické určení Hlavního správce (Superadmina) podle příznaku isSuperadmin v admins/{email}
+    function isSuperadmin() {
+      return isAdmin()
+        && get(/databases/$(database)/documents/admins/$(request.auth.token.email.lower())).data.get('isSuperadmin', false) == true;
+    }
+
+    // Ověření přítomnosti povinných polí
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Ověření, že dokument neobsahuje žádná nepovolená pole
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Ověření neměnnosti vybraných polí při aktualizaci
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Základní validace formátu e-mailové adresy
+    function isValidEmail(email) {
+      return email is string
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validace volitelného řetězce s omezením délky
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data)
+        || (request.resource.data[field] is string
+            && request.resource.data[field].size() >= minLen
+            && request.resource.data[field].size() <= maxLen);
+    }
+
+    // Validace seznamu s omezením počtu prvků
+    function isValidList(list, maxSize) {
+      return list is list && list.size() <= maxSize;
+    }
+
+    // ===============================================================
+    // Doménové validátory (Domain Validators)
+    // ===============================================================
+
+    // Validace dokumentu správce v kolekci admins/{email}
+    function isValidAdmin(docEmail) {
+      let data = request.resource.data;
+      return hasOnlyAllowedFields(['email', 'name', 'isSuperadmin', 'editedAt', 'editedBy'])
+        && docEmail is string
+        && docEmail.size() >= 3
+        && docEmail.size() <= 254
+        && docEmail == docEmail.lower()
+        && isValidEmail(docEmail)
+        && (!('email' in data) || (data.email is string && data.email.size() <= 254 && data.email.lower() == docEmail && isValidEmail(data.email)))
+        && isValidOptionalString('name', 0, 200)
+        && (!('isSuperadmin' in data) || data.isSuperadmin is bool)
+        && (!('editedAt' in data) || data.editedAt is timestamp)
+        && isValidOptionalString('editedBy', 0, 254);
+    }
+
+    // Validace záznamu audit logu v kolekcích log a test_log
+    function isValidLog() {
+      let data = request.resource.data;
+      return hasRequiredFields(['createdAt', 'userEmail', 'action', 'targetType'])
+        && hasOnlyAllowedFields(['createdAt', 'userEmail', 'action', 'targetType', 'targetName', 'details', 'changes'])
+        && data.createdAt is timestamp
+        && data.userEmail is string
+        && data.userEmail.size() >= 3
+        && data.userEmail.size() <= 254
+        && data.action in ['create', 'update', 'delete']
+        && data.targetType in ['akce', 'vedeni', 'admin', 'oznameni', 'system']
+        && isValidOptionalString('targetName', 0, 500)
+        && isValidOptionalString('details', 0, 5000)
+        && (!('changes' in data) || isValidList(data.changes, 100));
+    }
+
+    // ===============================================================
+    // Pravidla kolekcí (Collection Rules)
+    // ===============================================================
 
     // Správa administrátorů (jednotná kolekce admins nezávisle na isTesting)
+    // Podporuje více Hlavních správců (Superadminů); měnit příznak isSuperadmin smí pouze isSuperadmin()
+    // u jiného správce (nikoli u vlastního účtu, aby vždy zůstal alespoň 1 Hlavní správce).
     match /admins/{email} {
       allow read: if isAdmin();
-      allow create, update: if isAdmin();
+      allow create: if isAdmin()
+        && isValidAdmin(email)
+        && (request.resource.data.get('isSuperadmin', false) == false || isSuperadmin());
+      allow update: if isAdmin()
+        && isValidAdmin(email)
+        && (!('email' in resource.data) || request.resource.data.email == resource.data.email)
+        && (
+          request.resource.data.get('isSuperadmin', false) == resource.data.get('isSuperadmin', false)
+          || (isSuperadmin() && email != request.auth.token.email.lower())
+        );
       allow delete: if isAdmin()
-        && email != 'adam.rott@modrykruh.cz'
-        && email != request.auth.token.email.lower();
+        && email != request.auth.token.email.lower()
+        && resource.data.get('isSuperadmin', false) != true;
     }
 
     // Akce (produkční i testovací)
@@ -38,11 +166,48 @@ service cloud.firestore {
     match /tabor/{docId} { allow read: if true; allow write: if isAdmin(); }
     match /test_tabor/{docId} { allow read: if true; allow write: if isAdmin(); }
 
-    // Administrace a brána ověření
-    match /admin/{docId} { allow read, write: if isAdmin(); }
+    // Administrace, oznámení a brána ověření
+    match /admin/notifikace {
+      allow read: if isAdmin();
+      allow write: if isSuperadmin();
+    }
 
-    // Audit logy (produkční i testovací)
-    match /log/{docId} { allow read, write: if isAdmin(); }
-    match /test_log/{docId} { allow read, write: if isAdmin(); }
+    match /admin/hlidac_listecku {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /admin/{docId} {
+      allow read: if isAdmin();
+      allow write: if isSuperadmin() && docId != 'hlidac_listecku';
+    }
+
+    // Audit logy (produkční i testovací) – čtení a zápis pro všechny správce, úprava a mazání pouze pro Hlavního správce
+    match /log/{docId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && isValidLog()
+        && request.resource.data.userEmail.lower() == request.auth.token.email.lower();
+      allow update: if isSuperadmin()
+        && isValidLog()
+        && areImmutableFieldsUnchanged(['createdAt', 'userEmail']);
+      allow delete: if isSuperadmin();
+    }
+
+    match /test_log/{docId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && isValidLog()
+        && request.resource.data.userEmail.lower() == request.auth.token.email.lower();
+      allow update: if isSuperadmin()
+        && isValidLog()
+        && areImmutableFieldsUnchanged(['createdAt', 'userEmail']);
+      allow delete: if isSuperadmin();
+    }
+
+    // Výchozí zamítnutí veškerého ostatního přístupu
+    match /{document=**} {
+      allow read, write: if false;
+    }
   }
 }

@@ -4,7 +4,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
   escapeHtml, normalizeSearchText, normalizeDigits, matchesContactQuery,
-  formatDateRange, formatTimestamp, formatPhoneNumber, getTodayIso
+  formatDateRange, formatTimestamp, formatPhoneNumber, getTodayIso, getSchoolYear, getUniqueSchoolYears
 } from "../utils.js";
 import { openModal, closeModal } from "../lightbox.js";
 import { state, getAdminDisplayName, getAdminDisplayFullName } from "./stav.js";
@@ -21,14 +21,17 @@ const eventFilters = {
   period: "all",
   flyer: "all",
   visibility: "all",
+  schoolYear: "all",
   search: ""
 };
 
 let eventsList = null;
 let countAkce = null;
+let missingFlyersSummaryEl = null;
 let filterPeriodBtns = [];
 let filterFlyerBtns = [];
 let filterVisibilityBtns = [];
+let filterSchoolYearSelect = null;
 let filterSearchInput = null;
 let filterSummaryEl = null;
 let filterResetBtn = null;
@@ -69,8 +72,35 @@ function isEventFilterActive() {
     eventFilters.period !== "all" ||
     eventFilters.flyer !== "all" ||
     eventFilters.visibility !== "all" ||
+    eventFilters.schoolYear !== "all" ||
     eventFilters.search !== ""
   );
+}
+
+function syncEventSchoolYearOptions() {
+  if (!filterSchoolYearSelect) return;
+  const years = new Set(getUniqueSchoolYears(state.cachedEvents));
+  if (eventFilters.schoolYear !== "all") {
+    years.add(eventFilters.schoolYear);
+  }
+  const sortedYears = Array.from(years).sort((a, b) => b.localeCompare(a));
+
+  const defaultOpt = document.createElement("option");
+  defaultOpt.value = "all";
+  defaultOpt.textContent = "Všechny školní roky";
+
+  const options = [
+    defaultOpt,
+    ...sortedYears.map((sy) => {
+      const opt = document.createElement("option");
+      opt.value = sy;
+      opt.textContent = `Školní rok ${sy}`;
+      return opt;
+    })
+  ];
+
+  filterSchoolYearSelect.replaceChildren(...options);
+  filterSchoolYearSelect.value = eventFilters.schoolYear;
 }
 
 function syncEventFilterControls(filteredCount, totalCount) {
@@ -89,6 +119,9 @@ function syncEventFilterControls(filteredCount, totalCount) {
     btn.classList.toggle("is-active", active);
     btn.setAttribute("aria-pressed", String(active));
   });
+  if (filterSchoolYearSelect && filterSchoolYearSelect.value !== eventFilters.schoolYear) {
+    filterSchoolYearSelect.value = eventFilters.schoolYear;
+  }
   if (filterSearchInput && filterSearchInput.value !== eventFilters.search) {
     filterSearchInput.value = eventFilters.search;
   }
@@ -120,17 +153,72 @@ function matchesEventSearch(ev, searchNorm, searchDigits, searchNoSpaces) {
   return matchesContactQuery(ev.mail, ev.phone, searchNorm, searchDigits);
 }
 
+function diffCalendarDays(fromIso, toIso) {
+  if (!fromIso || !toIso) return null;
+  const fromParts = String(fromIso).split("-").map(Number);
+  const toParts = String(toIso).split("-").map(Number);
+  if (fromParts.length !== 3 || toParts.length !== 3) return null;
+  if (fromParts.some(Number.isNaN) || toParts.some(Number.isNaN)) return null;
+
+  const fromUtc = Date.UTC(fromParts[0], fromParts[1] - 1, fromParts[2]);
+  const toUtc = Date.UTC(toParts[0], toParts[1] - 1, toParts[2]);
+  return Math.round((toUtc - fromUtc) / 86400000);
+}
+
+function formatDaysRemainingLabel(days) {
+  if (days === 0) return "dnes";
+  if (days === 1) return "zítra";
+  if (days >= 2 && days <= 4) return `za ${days} dny`;
+  return `za ${days} dní`;
+}
+
+function getMissingFlyerAlert(ev, todayIso) {
+  const cfg = state.notificationConfig || {
+    missingFlyerEnabled: true,
+    missingFlyerDaysBefore: 10,
+    missingFlyerUrgentDays: 3
+  };
+  if (!cfg.missingFlyerEnabled || ev.hide || ev.flyerUrl || !ev.dateStart) return null;
+
+  const days = diffCalendarDays(todayIso, ev.dateStart);
+  if (days === null || days < 0 || days > cfg.missingFlyerDaysBefore) return null;
+
+  const when = formatDaysRemainingLabel(days);
+  if (cfg.missingFlyerUrgentDays > 0 && days <= cfg.missingFlyerUrgentDays) {
+    return { level: "urgent", days, label: `Chybí lísteček! (${when})` };
+  }
+  return { level: "warning", days, label: `Chybí lísteček (${when})` };
+}
+
+function syncMissingFlyersCounter(todayIso) {
+  if (!missingFlyersSummaryEl) return;
+  let count = 0;
+  for (const ev of state.cachedEvents) {
+    if (getMissingFlyerAlert(ev, todayIso)) count += 1;
+  }
+  if (count > 0) {
+    missingFlyersSummaryEl.textContent = count === 1
+      ? "⚠ 1 blížící se akci chybí lísteček"
+      : `⚠ ${count} blížícím se akcím chybí lísteček`;
+    missingFlyersSummaryEl.hidden = false;
+  } else {
+    missingFlyersSummaryEl.textContent = "";
+    missingFlyersSummaryEl.hidden = true;
+  }
+}
+
 export function renderEvents() {
   if (!eventsList) return;
   const totalCount = state.cachedEvents.length;
+  const today = getTodayIso();
+  syncMissingFlyersCounter(today);
+  syncEventSchoolYearOptions();
 
   if (!totalCount) {
     syncEventFilterControls(0, 0);
     eventsList.innerHTML = `<p class="meta" style="padding:.75rem 1rem; margin:0;">Zatím nejsou přidané žádné akce.</p>`;
     return;
   }
-
-  const today = getTodayIso();
   const searchNorm = normalizeSearchText(eventFilters.search);
   const searchDigits = normalizeDigits(eventFilters.search);
   const searchNoSpaces = searchNorm.replace(/\s+/g, "");
@@ -143,6 +231,7 @@ export function renderEvents() {
     if (eventFilters.flyer === "without" && ev.flyerUrl) return false;
     if (eventFilters.visibility === "visible" && ev.hide) return false;
     if (eventFilters.visibility === "hidden" && !ev.hide) return false;
+    if (eventFilters.schoolYear !== "all" && getSchoolYear(ev.dateStart) !== eventFilters.schoolYear) return false;
     if (searchNorm && !matchesEventSearch(ev, searchNorm, searchDigits, searchNoSpaces)) return false;
     return true;
   });
@@ -155,12 +244,17 @@ export function renderEvents() {
   }
 
   const rowsHtml = filteredEvents.map((ev) => {
+    const alert = getMissingFlyerAlert(ev, today);
+    const rowClass = alert ? ` class="event-row--flyer-${alert.level}"` : "";
     const thumbHtml = ev.flyerUrl
       ? `<img src="${escapeHtml(ev.flyerUrl)}" alt="" class="admin-thumb" data-preview-img="${escapeHtml(ev.flyerUrl)}" loading="lazy" title="Kliknutím zobrazíte lísteček">`
-      : `<div class="admin-thumb admin-thumb--empty" title="Bez lístečku"><span>–</span></div>`;
+      : `<div class="admin-thumb admin-thumb--empty${alert ? ` admin-thumb--${alert.level}` : ""}" title="${escapeHtml(alert ? alert.label : "Bez lístečku")}"><span>${alert ? "!" : "–"}</span></div>`;
+    const alertBadgeHtml = alert
+      ? `<span class="badge-flyer-alert badge-flyer-alert--${alert.level}">${escapeHtml(alert.label)}</span>`
+      : "";
 
     return `
-      <tr>
+      <tr${rowClass}>
         <td style="width: 3.5rem;">
           ${thumbHtml}
         </td>
@@ -168,6 +262,7 @@ export function renderEvents() {
           <div class="admin-cell-main">
             <strong>${escapeHtml(ev.name)}</strong>
             ${ev.hide ? `<span class="badge-hidden">Skryto</span>` : ""}
+            ${alertBadgeHtml}
           </div>
         </td>
         <td>
@@ -190,17 +285,24 @@ export function renderEvents() {
   }).join("");
 
   const mobileCardsHtml = filteredEvents.map((ev) => {
+    const alert = getMissingFlyerAlert(ev, today);
+    const cardClass = alert
+      ? `admin-mobile-card admin-mobile-card--flyer-${alert.level}`
+      : "admin-mobile-card";
     const thumbHtml = ev.flyerUrl
       ? `<img src="${escapeHtml(ev.flyerUrl)}" alt="" class="admin-thumb" data-preview-img="${escapeHtml(ev.flyerUrl)}" loading="lazy" title="Kliknutím zobrazíte lísteček">`
-      : `<div class="admin-thumb admin-thumb--empty" title="Bez lístečku"><span>–</span></div>`;
+      : `<div class="admin-thumb admin-thumb--empty${alert ? ` admin-thumb--${alert.level}` : ""}" title="${escapeHtml(alert ? alert.label : "Bez lístečku")}"><span>${alert ? "!" : "–"}</span></div>`;
+    const alertBadgeHtml = alert
+      ? `<span class="badge-flyer-alert badge-flyer-alert--${alert.level}">${escapeHtml(alert.label)}</span>`
+      : "";
 
     return `
-      <article class="admin-mobile-card">
+      <article class="${cardClass}">
         <div class="admin-mobile-card__top">
           ${thumbHtml}
           <div class="admin-mobile-card__info">
             <div class="admin-mobile-card__title">
-              ${escapeHtml(ev.name)}${ev.hide ? `<span class="badge-hidden">Skryto</span>` : ""}
+              ${escapeHtml(ev.name)}${ev.hide ? `<span class="badge-hidden">Skryto</span>` : ""}${alertBadgeHtml}
             </div>
             <div class="admin-mobile-card__sub">${formatDateRange(ev.dateStart, ev.dateEnd)}</div>
           </div>
@@ -275,6 +377,13 @@ function openEventDetail(ev) {
     ? `${escapeHtml(getAdminDisplayFullName(ev.updatedBy))} · ${formatTimestamp(ev.updatedAt)}`
     : '<span class="meta">–</span>';
 
+  const flyerAlert = getMissingFlyerAlert(ev, getTodayIso());
+  const flyerStatusHtml = ev.flyerUrl
+    ? "Nahrán (kliknutím na obrázek zvětšíte)"
+    : flyerAlert
+      ? `<span class="badge-flyer-alert badge-flyer-alert--${flyerAlert.level}" style="margin-left:0;">${escapeHtml(flyerAlert.label)}</span>`
+      : "Nenahrán";
+
   const bodyHtml = `
     ${mediaHtml}
     <dl class="admin-detail-dl">
@@ -287,7 +396,7 @@ function openEventDetail(ev) {
       <dt>Telefon</dt>
       <dd>${phoneHtml}</dd>
       <dt>Lísteček</dt>
-      <dd>${ev.flyerUrl ? "Nahrán (kliknutím na obrázek zvětšíte)" : "Nenahrán"}</dd>
+      <dd>${flyerStatusHtml}</dd>
       <dt>Poslední úprava</dt>
       <dd>${editedByHtml}</dd>
     </dl>
@@ -449,9 +558,11 @@ function setEventStatus(msg, isError = false) {
 export function initEvents() {
   eventsList = document.getElementById("events-list");
   countAkce = document.getElementById("count-akce");
+  missingFlyersSummaryEl = document.getElementById("missing-flyers-summary");
   filterPeriodBtns = Array.from(document.querySelectorAll("[data-event-period]"));
   filterFlyerBtns = Array.from(document.querySelectorAll("[data-event-flyer]"));
   filterVisibilityBtns = Array.from(document.querySelectorAll("[data-event-visibility]"));
+  filterSchoolYearSelect = document.getElementById("filter-events-school-year");
   filterSearchInput = document.getElementById("filter-events-search");
   filterSummaryEl = document.getElementById("filter-events-summary");
   filterResetBtn = document.getElementById("filter-events-reset");
@@ -500,6 +611,11 @@ export function initEvents() {
     });
   });
 
+  filterSchoolYearSelect?.addEventListener("change", (e) => {
+    eventFilters.schoolYear = e.target.value || "all";
+    renderEvents();
+  });
+
   filterSearchInput?.addEventListener("input", (e) => {
     eventFilters.search = e.target.value;
     renderEvents();
@@ -509,6 +625,16 @@ export function initEvents() {
     eventFilters.period = "all";
     eventFilters.flyer = "all";
     eventFilters.visibility = "all";
+    eventFilters.schoolYear = "all";
+    eventFilters.search = "";
+    renderEvents();
+  });
+
+  missingFlyersSummaryEl?.addEventListener("click", () => {
+    eventFilters.period = "upcoming";
+    eventFilters.flyer = "without";
+    eventFilters.visibility = "visible";
+    eventFilters.schoolYear = "all";
     eventFilters.search = "";
     renderEvents();
   });

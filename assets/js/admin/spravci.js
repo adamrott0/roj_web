@@ -5,7 +5,7 @@ import {
 import { escapeHtml, formatTimestamp } from "../utils.js";
 import { openModal, closeModal } from "../lightbox.js";
 import {
-  state, SUPERADMIN_EMAIL, getAdminDisplayName, getAdminDisplayFullName, updateUserBar
+  state, isAdminSuper, isCurrentUserSuperadmin, getAdminDisplayName, getAdminDisplayFullName, updateUserBar
 } from "./stav.js";
 import { confirmAction } from "./dialogy.js";
 import { logAction } from "./historie.js";
@@ -27,6 +27,9 @@ let adminFormStatus = null;
 let adminDocIdInput = null;
 let adminEmailInput = null;
 let adminNameInput = null;
+let adminSuperField = null;
+let adminIsSuperCheckbox = null;
+let adminSuperHelp = null;
 let adminSuperNotice = null;
 
 export async function loadAdmins() {
@@ -55,7 +58,7 @@ export async function loadAdmins() {
 
     state.cachedAdmins.forEach((adm) => {
       const email = adm.email || adm.id;
-      const isSuper = email.toLowerCase() === SUPERADMIN_EMAIL || adm.isSuperadmin === true;
+      const isSuper = isAdminSuper(adm);
       const isSelf = email.toLowerCase() === state.currentUser?.email?.toLowerCase();
 
       const superBadge = isSuper ? `<span class="badge-admin-super" style="margin-left:.5rem;">Hlavní správce</span>` : "";
@@ -148,6 +151,12 @@ function openAdminModal(admin = null) {
 
   if (!adminModal) return;
 
+  const callerIsSuper = isCurrentUserSuperadmin();
+  const targetIsSuper = admin ? isAdminSuper(admin) : false;
+  const currentEmail = (state.currentUser?.email || "").toLowerCase();
+  const targetEmail = admin ? (admin.email || admin.id || "").toLowerCase() : "";
+  const isSelf = Boolean(admin && targetEmail === currentEmail);
+
   if (admin) {
     if (adminModalTitle) adminModalTitle.textContent = "Upravit správce";
     if (adminDocIdInput) adminDocIdInput.value = admin.id;
@@ -156,8 +165,6 @@ function openAdminModal(admin = null) {
       adminEmailInput.disabled = true; // E-mail je ID dokumentu, nemění se
     }
     if (adminNameInput) adminNameInput.value = admin.name || "";
-    const isSuper = (admin.email || admin.id).toLowerCase() === SUPERADMIN_EMAIL || admin.isSuperadmin === true;
-    if (adminSuperNotice) adminSuperNotice.hidden = !isSuper;
     if (adminSubmitBtn) adminSubmitBtn.textContent = "Uložit změny";
   } else {
     if (adminModalTitle) adminModalTitle.textContent = "Přidat správce";
@@ -167,8 +174,23 @@ function openAdminModal(admin = null) {
       adminEmailInput.disabled = false;
     }
     if (adminNameInput) adminNameInput.value = "";
-    if (adminSuperNotice) adminSuperNotice.hidden = true;
     if (adminSubmitBtn) adminSubmitBtn.textContent = "Uložit správce";
+  }
+
+  if (adminSuperField) {
+    adminSuperField.hidden = !callerIsSuper;
+  }
+  if (adminIsSuperCheckbox) {
+    adminIsSuperCheckbox.checked = targetIsSuper;
+    adminIsSuperCheckbox.disabled = isSelf;
+  }
+  if (adminSuperHelp) {
+    adminSuperHelp.textContent = isSelf
+      ? "Sám sobě nemůžete odebrat roli Hlavního správce (pojistka, aby vždy zůstal alespoň jeden). Odebrat ji může jiný Hlavní správce."
+      : "Může upravovat nastavení Oznámení, mazat historii změn a spravovat hlavní roli u ostatních správců.";
+  }
+  if (adminSuperNotice) {
+    adminSuperNotice.hidden = !(targetIsSuper && !callerIsSuper);
   }
 
   openModal(adminModal);
@@ -189,7 +211,7 @@ async function handleAdminSubmit(e) {
     return;
   }
 
-  const isSuper = email === SUPERADMIN_EMAIL;
+  const callerIsSuper = isCurrentUserSuperadmin();
 
   try {
     if (adminSubmitBtn) adminSubmitBtn.disabled = true;
@@ -201,11 +223,23 @@ async function handleAdminSubmit(e) {
         changes.push(`Jméno: „${editingAdmin.name || "–"}“ → „${name || "–"}“`);
       }
 
-      await updateDoc(docRef, {
+      const prevIsSuper = isAdminSuper(editingAdmin);
+      const isSelf = (editingAdmin.email || editingAdmin.id || "").toLowerCase() === (state.currentUser?.email || "").toLowerCase();
+      const nextIsSuper = callerIsSuper && !isSelf && adminIsSuperCheckbox
+        ? adminIsSuperCheckbox.checked
+        : prevIsSuper;
+
+      const updatePayload = {
         name,
         editedAt: serverTimestamp(),
         editedBy: state.currentUser?.email || "neznámý"
-      });
+      };
+      if (nextIsSuper !== prevIsSuper) {
+        updatePayload.isSuperadmin = nextIsSuper;
+        changes.push(`Role: ${prevIsSuper ? "Hlavní správce" : "Správce"} → ${nextIsSuper ? "Hlavní správce" : "Správce"}`);
+      }
+
+      await updateDoc(docRef, updatePayload);
 
       logAction("update", "admin", email, `Úprava údajů správce ${email}`, changes);
     } else {
@@ -217,15 +251,25 @@ async function handleAdminSubmit(e) {
         return;
       }
 
+      const nextIsSuper = callerIsSuper && adminIsSuperCheckbox
+        ? adminIsSuperCheckbox.checked
+        : false;
+
       await setDoc(docRef, {
         email,
         name,
-        isSuperadmin: isSuper,
+        isSuperadmin: nextIsSuper,
         editedAt: serverTimestamp(),
         editedBy: state.currentUser?.email || "neznámý"
       });
 
-      logAction("create", "admin", email, `Přidán nový správce: ${email}${name ? ` (${name})` : ""}`, []);
+      logAction(
+        "create",
+        "admin",
+        email,
+        `Přidán nový správce: ${email}${name ? ` (${name})` : ""}${nextIsSuper ? " · Hlavní správce" : ""}`,
+        []
+      );
     }
 
     closeModal(adminModal);
@@ -241,7 +285,7 @@ async function handleAdminSubmit(e) {
 
 async function deleteAdmin(adm) {
   const email = (adm.email || adm.id).toLowerCase();
-  if (email === SUPERADMIN_EMAIL || adm.isSuperadmin) {
+  if (isAdminSuper(adm)) {
     alert("Hlavního správce nelze odstranit.");
     return;
   }
@@ -288,6 +332,9 @@ export function initAdmins({ onAdminsChanged } = {}) {
   adminDocIdInput = document.getElementById("admin-doc-id");
   adminEmailInput = document.getElementById("admin-email");
   adminNameInput = document.getElementById("admin-name");
+  adminSuperField = document.getElementById("admin-super-field");
+  adminIsSuperCheckbox = document.getElementById("admin-is-superadmin");
+  adminSuperHelp = document.getElementById("admin-super-help");
   adminSuperNotice = document.getElementById("admin-super-notice");
 
   document.getElementById("open-admin-modal-btn")?.addEventListener("click", () => openAdminModal(null));

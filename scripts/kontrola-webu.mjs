@@ -5,7 +5,7 @@ import { chromium } from "playwright";
 
 const SITE_URL = (process.env.SITE_URL || "https://www.oddil-roj.cz").replace(/\/+$/, "");
 const RESEND_API_KEY = (process.env.RESEND_API_KEY || "").trim();
-const RESEND_FROM = (process.env.RESEND_FROM || "Oddíl ROJ <web@mail.oddil-roj.cz>").trim();
+const RESEND_FROM = (process.env.RESEND_FROM || "Oddíl ROJ <web@oddil-roj.cz>").trim();
 const FIREBASE_SERVICE_ACCOUNT = (process.env.FIREBASE_SERVICE_ACCOUNT || "").trim();
 const FALLBACK_MAIL_TO = process.env.FALLBACK_MAIL_TO || "";
 const TRIGGER_EVENT = (process.env.TRIGGER_EVENT || "local").trim();
@@ -370,6 +370,10 @@ async function checkSinglePageViewport(browser, pageDef, viewport, allErrors, al
     if (msg.type() !== "error") return;
     const text = msg.text();
     const locUrl = msg.location()?.url || "";
+    if (text.includes("ERR_CONNECTION_RESET") && (locUrl.includes("rajce.") || text.includes("rajce."))) {
+      console.log(`[Info] ${scope}: ${text}`);
+      return;
+    }
     if (locUrl && isThirdPartyUrl(locUrl)) {
       pageWarnings.push({ scope, message: `Konzole třetí strany (${locUrl}): ${text}`, screenshotName });
     } else if (text.includes("rajce") || text.includes("calendar.google.com")) {
@@ -383,6 +387,10 @@ async function checkSinglePageViewport(browser, pageDef, viewport, allErrors, al
     const url = req.url();
     const reason = req.failure()?.errorText || "neznámá chyba";
     if (reason === "net::ERR_ABORTED") return;
+    if (reason === "net::ERR_CONNECTION_RESET" && url.includes("rajce.")) {
+      console.log(`[Info] ${scope}: Rajče z cloudového runneru resetovalo spojení (${url})`);
+      return;
+    }
     if (isThirdPartyUrl(url)) {
       pageWarnings.push({ scope, message: `Nedostupný externí požadavek (${reason}): ${url}`, screenshotName });
     } else {

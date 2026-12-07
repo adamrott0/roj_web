@@ -2,7 +2,9 @@ import { db, getCollectionName } from "./firebase-config.js";
 import {
   collection, getDocs, query, orderBy
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { escapeHtml, formatDateRange, getTodayIso, sanitizeFilename, downloadImage } from "./utils.js";
+import {
+  escapeHtml, formatDateRange, getTodayIso, getSchoolYear, getUniqueSchoolYears, sanitizeFilename, downloadImage
+} from "./utils.js";
 import {
   GOOGLE_CALENDAR_SUBSCRIBE_URL,
   ICAL_SUBSCRIBE_URL,
@@ -25,6 +27,7 @@ const DOWNLOAD_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 
 let eventsPromise = null;
 let highlightTimer = null;
+let selectPastSchoolYear = null;
 
 function focusEventFromHash() {
   const rawHash = window.location.hash;
@@ -40,6 +43,10 @@ function focusEventFromHash() {
 
   const card = document.getElementById(targetId);
   if (!card) return;
+
+  if (card.hidden && card.dataset.schoolYear && selectPastSchoolYear) {
+    selectPastSchoolYear(card.dataset.schoolYear);
+  }
 
   const parentGroup = card.closest("details.events-group");
   if (parentGroup && !parentGroup.open) {
@@ -384,18 +391,79 @@ async function renderEvents() {
       })
     );
 
-    // 2. Proběhlé akce (defaultně zavřené)
+    // 2. Proběhlé akce (defaultně zavřené, s filtrem podle školního roku)
+    selectPastSchoolYear = null;
+    const pastWrap = createElement("div", "events-past-wrap");
     const pastList = createElement("div", "events-list");
     if (past.length) {
-      past.forEach((ev) => pastList.append(createEventCard(ev)));
+      past.forEach((ev) => {
+        const card = createEventCard(ev);
+        card.dataset.schoolYear = getSchoolYear(ev.dateStart);
+        pastList.append(card);
+      });
+
+      const schoolYears = getUniqueSchoolYears(past);
+      if (schoolYears.length > 0) {
+        const filterBar = createElement("div", "events-year-filter");
+        filterBar.setAttribute("role", "group");
+        filterBar.setAttribute("aria-label", "Filtrovat proběhlé akce podle školního roku");
+        filterBar.append(createElement("span", "events-year-filter__label", "Školní rok:"));
+
+        const filterButtons = [];
+        let currentYear = "";
+        let switchAnim = null;
+        const applyYearFilter = (year, animate = false) => {
+          if (year === currentYear) return;
+          currentYear = year;
+          closeAllEventDropdowns();
+          filterButtons.forEach((btn) => {
+            const active = btn.dataset.schoolYear === year;
+            btn.classList.toggle("is-active", active);
+            btn.setAttribute("aria-pressed", String(active));
+          });
+          pastList.querySelectorAll(".event-card").forEach((card) => {
+            card.hidden = year !== "all" && card.dataset.schoolYear !== year;
+          });
+          if (animate && typeof pastList.animate === "function") {
+            if (switchAnim) switchAnim.cancel();
+            switchAnim = pastList.animate(
+              [
+                { opacity: 0, transform: "translateY(10px)" },
+                { opacity: 1, transform: "translateY(0)" }
+              ],
+              { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+            );
+            switchAnim.onfinish = () => { switchAnim = null; };
+            switchAnim.oncancel = () => { switchAnim = null; };
+          }
+        };
+
+        const addYearPill = (value, label) => {
+          const btn = createElement("button", "events-year-pill", label);
+          btn.type = "button";
+          btn.dataset.schoolYear = value;
+          btn.setAttribute("aria-pressed", "false");
+          btn.addEventListener("click", () => applyYearFilter(value, true));
+          filterButtons.push(btn);
+          filterBar.append(btn);
+        };
+
+        schoolYears.forEach((sy) => addYearPill(sy, sy));
+        addYearPill("all", "Vše");
+
+        selectPastSchoolYear = (year) => applyYearFilter(year, false);
+        applyYearFilter(schoolYears[0], false);
+        pastWrap.append(filterBar);
+      }
     } else {
       pastList.append(createElement("p", "events-empty", "Žádné proběhlé akce v evidenci."));
     }
+    pastWrap.append(pastList);
     container.append(
       createGroupSection({
         title: "Proběhlé akce",
         defaultOpen: false,
-        contentEl: pastList
+        contentEl: pastWrap
       })
     );
 

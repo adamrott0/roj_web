@@ -23,6 +23,9 @@
           <button id="sync-test-data-btn" class="btn secondary btn-sm" type="button" hidden title="Nahradí testovací akce a vedení čerstvou kopií ostrých dat (ostrá databáze ani soubory ve Storage se nezmění)">
             Nakopírovat ostrá data do testu
           </button>
+          <button id="clear-test-data-btn" class="btn danger btn-sm" type="button" hidden title="Vymaže vybrané testovací kolekce (ostrá databáze se nezmění)">
+            Smazat testovací data
+          </button>
         </div>
         <div id="user-bar" hidden>
           <span class="meta admin-user-label">Přihlášen/a: <strong id="user-email"></strong></span>
@@ -59,7 +62,10 @@
         <!-- Záložka: Akce -->
         <section id="view-akce" role="tabpanel" aria-labelledby="tab-btn-akce">
           <div class="admin-section-header">
-            <h2 class="admin-section-title">Seznam akcí</h2>
+            <div class="admin-section-heading">
+              <h2 class="admin-section-title">Seznam akcí</h2>
+              <button type="button" id="missing-flyers-summary" class="admin-flyer-counter" hidden title="Filtrovat nadcházející viditelné akce bez lístečku"></button>
+            </div>
             <button type="button" class="btn" id="open-event-modal-btn">+ Přidat novou akci</button>
           </div>
           <div class="admin-filters" aria-label="Filtrování akcí">
@@ -75,6 +81,9 @@
               <button type="button" class="admin-filter-pill" data-event-visibility="visible" aria-pressed="false">Viditelné</button>
               <button type="button" class="admin-filter-pill" data-event-visibility="hidden" aria-pressed="false">Skryté</button>
             </div>
+            <select id="filter-events-school-year" class="admin-filter-select" aria-label="Filtrovat akce podle školního roku">
+              <option value="all">Všechny školní roky</option>
+            </select>
             <input type="search" id="filter-events-search" class="admin-filter-input" placeholder="Hledat název, datum, kontakt…" aria-label="Hledat akci podle názvu, data nebo kontaktu">
             <div class="admin-filter-meta">
               <span id="filter-events-summary" class="admin-filter-summary" hidden></span>
@@ -125,6 +134,9 @@
             <h2 class="admin-section-title">Automatická upozornění e-mailem</h2>
             <span id="notifications-status" class="meta" aria-live="polite"></span>
           </div>
+          <p id="notifications-readonly-notice" class="notifications-readonly-notice" hidden>
+            Nastavení automatických oznámení může upravovat pouze <strong>Hlavní správce</strong>. Zde vidíte aktuální konfiguraci jen pro čtení.
+          </p>
           <datalist id="admin-email-suggestions"></datalist>
 
           <div class="notifications-grid">
@@ -160,8 +172,9 @@
             <div class="admin-card notification-card">
               <h3>Hlídač chybějících lístečků</h3>
               <p class="meta notification-card__desc">
-                Denní kontrola nadcházejících viditelných akcí bez nahraného lístečku. (Nastavení je připraveno pro napojení denního hlídače.)
+                Automaticky běží každý den v 1:00 přes Firebase Cloud Function nad ostrými akcemi. V tabulce Akce zvýrazňuje blížící se akce bez lístečku i v testovacím režimu.
               </p>
+              <p id="notif-flyer-last-run" class="meta notification-card__status" hidden></p>
 
               <label class="notification-toggle">
                 <input type="checkbox" id="notif-flyer-enabled">
@@ -373,8 +386,18 @@
           </label>
         </div>
 
+        <div id="admin-super-field" style="margin-top:1rem;" hidden>
+          <label class="checkbox-label">
+            <input type="checkbox" id="admin-is-superadmin">
+            <span><strong>Hlavní správce (Superadmin)</strong></span>
+          </label>
+          <div id="admin-super-help" class="meta" style="margin-top:.2rem;">
+            Může upravovat nastavení Oznámení, mazat historii změn a spravovat hlavní roli u ostatních správců.
+          </div>
+        </div>
+
         <div id="admin-super-notice" class="meta" style="margin-top:1rem; padding:.6rem .85rem; background:var(--moss); border-radius:.35rem; color:var(--forest); font-weight:500;" hidden>
-          Tento účet je nastaven jako <strong>Hlavní správce (Superadmin)</strong>. E-mail nelze měnit ani odstranit.
+          Tento účet má roli <strong>Hlavní správce (Superadmin)</strong>. Hlavního správce nelze smazat (nejprve mu jiný Hlavní správce musí odebrat hlavní roli).
         </div>
 
         <div class="admin-actions">
@@ -408,6 +431,35 @@
       <div style="display:flex; justify-content:flex-end; gap:.75rem;">
         <button type="button" class="btn secondary" id="confirm-modal-cancel">Zrušit</button>
         <button type="button" class="btn danger" id="confirm-modal-confirm">Potvrdit</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modální okno: Smazání testovacích dat -->
+  <div id="clear-test-data-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="clear-test-data-title">
+    <div class="confirm-modal__card" style="max-width:28rem;">
+      <div class="modal-form-header" style="margin-bottom:.75rem; padding-bottom:.5rem;">
+        <h3 id="clear-test-data-title" style="margin:0; color:var(--forest); font-size:1.2rem;">Smazat testovací data</h3>
+        <button type="button" class="modal__close-btn" id="close-clear-test-modal-btn" aria-label="Zavřít">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <p style="margin:0 0 1rem; color:var(--ink); line-height:1.5; font-size:.92rem;">
+        Vyberte, které testovací kolekce chcete kompletně smazat. Ostrá data ani historie změn se nezmění.
+      </p>
+      <div class="clear-test-options">
+        <label class="checkbox-label">
+          <input type="checkbox" id="clear-test-akce" checked>
+          <span>Akce (<code>test_akce</code>) <span id="clear-test-akce-count" class="meta"></span></span>
+        </label>
+        <label class="checkbox-label">
+          <input type="checkbox" id="clear-test-vedeni" checked>
+          <span>Vedení (<code>test_vedeni</code>) <span id="clear-test-vedeni-count" class="meta"></span></span>
+        </label>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:.75rem; margin-top:1.35rem;">
+        <button type="button" class="btn secondary" id="clear-test-cancel-btn">Zrušit</button>
+        <button type="button" class="btn danger" id="clear-test-confirm-btn">Smazat vybrané</button>
       </div>
     </div>
   </div>

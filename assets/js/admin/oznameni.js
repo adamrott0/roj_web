@@ -3,7 +3,7 @@ import {
   doc, getDoc, setDoc, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { escapeHtml, formatTimestamp } from "../utils.js";
-import { state, getAdminDisplayFullName } from "./stav.js";
+import { state, isCurrentUserSuperadmin, getAdminDisplayFullName } from "./stav.js";
 import { logAction } from "./historie.js";
 
 /**
@@ -11,6 +11,7 @@ import { logAction } from "./historie.js";
  */
 
 const NOTIFICATIONS_DOC_REF = doc(db, "admin", "notifikace");
+const FLYER_WATCHDOG_REF = doc(db, "admin", "hlidac_listecku");
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const DEFAULT_CONFIG = {
@@ -31,10 +32,13 @@ const WEEKLY_MODE_LABELS = {
 let currentConfig = { ...DEFAULT_CONFIG };
 let isLoaded = false;
 let statusResetTimer = null;
+let notifyChangedCallback = null;
 
 let statusEl = null;
 let metaEl = null;
 let suggestionsEl = null;
+let flyerLastRunEl = null;
+let readonlyNoticeEl = null;
 
 let weeklyEnabledInput = null;
 let weeklyModeSelect = null;
@@ -106,7 +110,7 @@ function showFlyerError(msg) {
   flyerErrorEl.hidden = false;
 }
 
-function renderEmailChips(container, emails, listKey, emptyText) {
+function renderEmailChips(container, emails, listKey, emptyText, canEdit) {
   if (!container) return;
   if (!emails.length) {
     container.innerHTML = `<span class="meta email-chips__empty">${escapeHtml(emptyText)}</span>`;
@@ -116,9 +120,29 @@ function renderEmailChips(container, emails, listKey, emptyText) {
   container.innerHTML = emails.map((email) => `
     <span class="email-chip">
       <span>${escapeHtml(email)}</span>
-      <button type="button" class="email-chip__remove" data-remove-list="${listKey}" data-remove-email="${escapeHtml(email)}" aria-label="Odebrat ${escapeHtml(email)}">×</button>
+      ${canEdit
+        ? `<button type="button" class="email-chip__remove" data-remove-list="${listKey}" data-remove-email="${escapeHtml(email)}" aria-label="Odebrat ${escapeHtml(email)}">×</button>`
+        : ""}
     </span>
   `).join("");
+}
+
+function syncPermissionsUI() {
+  const canEdit = isCurrentUserSuperadmin();
+  if (readonlyNoticeEl) readonlyNoticeEl.hidden = canEdit;
+
+  if (weeklyEnabledInput) weeklyEnabledInput.disabled = !canEdit;
+  if (weeklyModeSelect) weeklyModeSelect.disabled = !canEdit;
+  if (weeklyAddInput) weeklyAddInput.disabled = !canEdit;
+  if (weeklyAddForm) weeklyAddForm.hidden = !canEdit;
+
+  if (flyerEnabledInput) flyerEnabledInput.disabled = !canEdit;
+  if (flyerDaysInput) flyerDaysInput.disabled = !canEdit;
+  if (flyerUrgentDaysInput) flyerUrgentDaysInput.disabled = !canEdit;
+  if (flyerAddInput) flyerAddInput.disabled = !canEdit;
+  if (flyerAddForm) flyerAddForm.hidden = !canEdit;
+
+  return canEdit;
 }
 
 function renderMeta() {
@@ -134,13 +158,16 @@ function renderMeta() {
 }
 
 function renderNotifications() {
+  const canEdit = syncPermissionsUI();
+
   if (weeklyEnabledInput) weeklyEnabledInput.checked = currentConfig.weeklyCheckEnabled;
   if (weeklyModeSelect) weeklyModeSelect.value = currentConfig.weeklyCheckMode;
   renderEmailChips(
     weeklyChipsEl,
     currentConfig.weeklyCheckEmails,
     "weekly",
-    "Zatím bez příjemců (použije se záložní e-mail v GitHub Secrets)"
+    "Zatím bez příjemců (použije se záložní e-mail v GitHub Secrets)",
+    canEdit
   );
 
   if (flyerEnabledInput) flyerEnabledInput.checked = currentConfig.missingFlyerEnabled;
@@ -150,10 +177,19 @@ function renderNotifications() {
     flyerChipsEl,
     currentConfig.missingFlyerEmails,
     "flyer",
-    "Zatím bez příjemců"
+    "Zatím bez příjemců",
+    canEdit
   );
 
   renderMeta();
+}
+
+export function refreshNotificationPermissions() {
+  if (isLoaded) {
+    renderNotifications();
+  } else {
+    syncPermissionsUI();
+  }
 }
 
 export function refreshNotificationSuggestions() {
@@ -172,16 +208,38 @@ export function refreshNotificationSuggestions() {
   }));
 }
 
+function renderLastRunStatus(watchdogData) {
+  if (!flyerLastRunEl) return;
+  if (watchdogData && watchdogData.lastRunAt) {
+    const when = formatTimestamp(watchdogData.lastRunAt);
+    const summary = watchdogData.lastSummary
+      || (watchdogData.lastStatus === "error" ? `Chyba: ${watchdogData.lastError || "neznámá"}` : "OK");
+    flyerLastRunEl.textContent = `Poslední automatická kontrola: ${when} · ${summary}`;
+    flyerLastRunEl.classList.toggle("is-error", watchdogData.lastStatus === "error");
+    flyerLastRunEl.hidden = false;
+  } else {
+    flyerLastRunEl.textContent = "Automatická kontrola zatím neproběhla (čeká na první noční běh v 1:00).";
+    flyerLastRunEl.classList.remove("is-error");
+    flyerLastRunEl.hidden = false;
+  }
+}
+
 export async function loadNotifications() {
   if (!statusEl) return;
   if (!isLoaded) showStatus("Načítám nastavení…");
 
   try {
-    const snap = await getDoc(NOTIFICATIONS_DOC_REF);
-    currentConfig = snap.exists() ? normalizeConfig(snap.data()) : { ...DEFAULT_CONFIG };
+    const [notifSnap, watchdogSnap] = await Promise.all([
+      getDoc(NOTIFICATIONS_DOC_REF),
+      getDoc(FLYER_WATCHDOG_REF).catch(() => null)
+    ]);
+    currentConfig = notifSnap.exists() ? normalizeConfig(notifSnap.data()) : { ...DEFAULT_CONFIG };
+    state.notificationConfig = currentConfig;
     isLoaded = true;
     refreshNotificationSuggestions();
     renderNotifications();
+    renderLastRunStatus(watchdogSnap && watchdogSnap.exists() ? watchdogSnap.data() : null);
+    notifyChangedCallback?.();
     if (statusEl.textContent === "Načítám nastavení…") statusEl.textContent = "";
   } catch (err) {
     console.error("Chyba při načítání oznámení:", err);
@@ -190,6 +248,7 @@ export async function loadNotifications() {
 }
 
 async function saveNotifications(patch, targetName, changes) {
+  if (!isCurrentUserSuperadmin()) return;
   const prevConfig = { ...currentConfig };
   const nextConfig = normalizeConfig({ ...currentConfig, ...patch });
 
@@ -213,20 +272,23 @@ async function saveNotifications(patch, targetName, changes) {
       editedAt: new Date(),
       editedBy: state.currentUser?.email || ""
     };
+    state.notificationConfig = currentConfig;
     isLoaded = true;
     renderNotifications();
+    notifyChangedCallback?.();
     showStatus("Uloženo ✓");
     await logAction("update", "oznameni", targetName, "", changes);
   } catch (err) {
     console.error("Chyba při ukládání oznámení:", err);
     currentConfig = prevConfig;
+    state.notificationConfig = prevConfig;
     renderNotifications();
     showStatus("Chyba při ukládání: " + err.message, true);
   }
 }
 
 function handleAddEmail(listKey, inputEl) {
-  if (!inputEl) return;
+  if (!isCurrentUserSuperadmin() || !inputEl) return;
   const email = inputEl.value.trim().toLowerCase();
   if (!EMAIL_RE.test(email)) {
     inputEl.setCustomValidity("Zadej platnou e-mailovou adresu.");
@@ -255,6 +317,7 @@ function handleAddEmail(listKey, inputEl) {
 }
 
 function handleRemoveEmail(listKey, email) {
+  if (!isCurrentUserSuperadmin()) return;
   const isWeekly = listKey === "weekly";
   const field = isWeekly ? "weeklyCheckEmails" : "missingFlyerEmails";
   const targetName = isWeekly ? "Týdenní kontrola webu" : "Hlídač chybějících lístečků";
@@ -276,7 +339,7 @@ function formatDaysLabel(days) {
 }
 
 function handleFlyerDaysChange() {
-  if (!flyerDaysInput || !flyerUrgentDaysInput) return;
+  if (!isCurrentUserSuperadmin() || !flyerDaysInput || !flyerUrgentDaysInput) return;
   const days = Number(flyerDaysInput.value);
   const urgent = Number(flyerUrgentDaysInput.value);
 
@@ -310,10 +373,13 @@ function handleFlyerDaysChange() {
   );
 }
 
-export function initNotifications() {
+export function initNotifications({ onNotificationsChanged } = {}) {
+  notifyChangedCallback = typeof onNotificationsChanged === "function" ? onNotificationsChanged : null;
   statusEl = document.getElementById("notifications-status");
   metaEl = document.getElementById("notifications-meta");
   suggestionsEl = document.getElementById("admin-email-suggestions");
+  flyerLastRunEl = document.getElementById("notif-flyer-last-run");
+  readonlyNoticeEl = document.getElementById("notifications-readonly-notice");
 
   weeklyEnabledInput = document.getElementById("notif-weekly-enabled");
   weeklyModeSelect = document.getElementById("notif-weekly-mode");

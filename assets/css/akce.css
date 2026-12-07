@@ -14,6 +14,42 @@
   scroll-margin-top: 6rem;
   transition: border-color .22s ease, box-shadow .22s ease, background-color .22s ease;
 }
+.event-card[hidden] { display: none; }
+.events-year-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+  margin-bottom: .95rem;
+}
+.events-year-filter__label {
+  margin-right: .25rem;
+  color: var(--muted);
+  font-size: .88rem;
+  font-weight: 600;
+}
+.events-year-pill {
+  padding: .3rem .72rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--white);
+  color: var(--forest);
+  font: inherit;
+  font-size: .86rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.events-year-pill:hover,
+.events-year-pill:focus-visible {
+  background: var(--moss);
+  border-color: var(--forest);
+}
+.events-year-pill.is-active {
+  background: var(--forest);
+  border-color: var(--forest);
+  color: var(--white);
+}
 .event-card:hover {
   border-color: #c2cfc5;
   box-shadow: 0 .25rem .85rem rgba(23, 35, 31, .06);

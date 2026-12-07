@@ -119,6 +119,31 @@ export function getTodayIso() {
   return `${y}-${m}-${d}`;
 }
 
+/**
+ * Vrátí školní rok pro ISO datum (září–srpen, např. "2025/2026").
+ */
+export function getSchoolYear(isoDate) {
+  if (!isoDate) return "";
+  const parts = String(isoDate).split("-").map(Number);
+  if (parts.length < 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return "";
+  const [year, month] = parts;
+  if (month < 1 || month > 12) return "";
+  const startYear = month >= 9 ? year : year - 1;
+  return `${startYear}/${startYear + 1}`;
+}
+
+/**
+ * Vrátí unikátní školní roky ze seznamu akcí seřazené od nejnovějšího.
+ */
+export function getUniqueSchoolYears(events) {
+  const years = new Set();
+  for (const ev of events || []) {
+    const sy = getSchoolYear(ev?.dateStart);
+    if (sy) years.add(sy);
+  }
+  return Array.from(years).sort((a, b) => b.localeCompare(a));
+}
+
 export function sanitizeFilename(name) {
   return String(name || "soubor")
     .normalize("NFD")

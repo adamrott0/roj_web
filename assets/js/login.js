@@ -3,14 +3,18 @@ import {
   GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
-  collection, doc, getDoc, getDocs, setDoc, writeBatch, serverTimestamp
+  collection, doc, getDoc, getDocs, writeBatch
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { state, SUPERADMIN_EMAIL, updateUserBar } from "./admin/stav.js";
+import { state, updateUserBar } from "./admin/stav.js";
+import { openModal, closeModal } from "./lightbox.js";
 import { initSharedModals, confirmAction } from "./admin/dialogy.js";
+import { safeDeleteStorageFile } from "./admin/obrazky.js";
 import { initEvents, loadEvents, renderEvents } from "./admin/akce.js";
 import { initLeaders, loadLeaders, renderLeaders } from "./admin/vedeni.js";
 import { initAdmins, loadAdmins } from "./admin/spravci.js";
-import { initNotifications, loadNotifications, refreshNotificationSuggestions } from "./admin/oznameni.js";
+import {
+  initNotifications, loadNotifications, refreshNotificationSuggestions, refreshNotificationPermissions
+} from "./admin/oznameni.js";
 import { initLogs, loadLogs, renderLogs, logAction } from "./admin/historie.js";
 
 /**
@@ -26,6 +30,18 @@ const authError = document.getElementById("auth-error");
 const syncTestDataBtn = document.getElementById("sync-test-data-btn");
 const SYNC_TEST_BTN_LABEL = "Nakopírovat ostrá data do testu";
 let syncBtnResetTimer = null;
+
+const clearTestDataBtn = document.getElementById("clear-test-data-btn");
+const CLEAR_TEST_BTN_LABEL = "Smazat testovací data";
+let clearBtnResetTimer = null;
+const clearTestModal = document.getElementById("clear-test-data-modal");
+const clearTestAkceInput = document.getElementById("clear-test-akce");
+const clearTestVedeniInput = document.getElementById("clear-test-vedeni");
+const clearTestAkceCount = document.getElementById("clear-test-akce-count");
+const clearTestVedeniCount = document.getElementById("clear-test-vedeni-count");
+const clearTestCloseBtn = document.getElementById("close-clear-test-modal-btn");
+const clearTestCancelBtn = document.getElementById("clear-test-cancel-btn");
+const clearTestConfirmBtn = document.getElementById("clear-test-confirm-btn");
 
 const tabBtnAkce = document.getElementById("tab-btn-akce");
 const tabBtnVedeni = document.getElementById("tab-btn-vedeni");
@@ -83,11 +99,16 @@ function switchTab(tabName) {
 initSharedModals();
 initEvents();
 initLeaders();
-initNotifications();
+initNotifications({
+  onNotificationsChanged: () => {
+    if (state.cachedEvents.length) renderEvents();
+  }
+});
 initLogs();
 initAdmins({
   onAdminsChanged: () => {
     refreshNotificationSuggestions();
+    refreshNotificationPermissions();
     if (state.cachedEvents.length) renderEvents();
     if (state.cachedLeaders.length) renderLeaders();
     if (state.cachedLogs.length) renderLogs();
@@ -129,6 +150,150 @@ async function copyProdCollectionToTest(baseName, stripPathField) {
 
   return prodSnap.docs.length;
 }
+
+async function clearTestCollection(baseName, storagePathField) {
+  if (!isTesting) {
+    throw new Error("Mazání je povoleno pouze v testovacím režimu.");
+  }
+
+  const testName = `test_${baseName}`;
+  const snap = await getDocs(collection(db, testName));
+  const storagePaths = [];
+
+  const docs = snap.docs;
+  docs.forEach((d) => {
+    const data = d.data();
+    const path = storagePathField ? data[storagePathField] : "";
+    if (path) storagePaths.push(path);
+  });
+
+  const BATCH_CHUNK = 400;
+  for (let i = 0; i < docs.length; i += BATCH_CHUNK) {
+    const batch = writeBatch(db);
+    docs.slice(i, i + BATCH_CHUNK).forEach((d) => batch.delete(doc(db, testName, d.id)));
+    await batch.commit();
+  }
+
+  if (storagePaths.length > 0) {
+    await Promise.all(storagePaths.map((p) => safeDeleteStorageFile(p)));
+  }
+
+  return docs.length;
+}
+
+function openClearTestModal() {
+  return new Promise((resolve) => {
+    if (!clearTestModal || !clearTestAkceInput || !clearTestVedeniInput || !clearTestConfirmBtn) {
+      return resolve(null);
+    }
+
+    clearTestAkceInput.checked = true;
+    clearTestVedeniInput.checked = true;
+    if (clearTestAkceCount) clearTestAkceCount.textContent = `(${state.cachedEvents.length})`;
+    if (clearTestVedeniCount) clearTestVedeniCount.textContent = `(${state.cachedLeaders.length})`;
+
+    const syncConfirmDisabled = () => {
+      clearTestConfirmBtn.disabled = !clearTestAkceInput.checked && !clearTestVedeniInput.checked;
+    };
+    syncConfirmDisabled();
+    openModal(clearTestModal);
+
+    const cleanup = (result) => {
+      closeModal(clearTestModal);
+      clearTestAkceInput.removeEventListener("change", syncConfirmDisabled);
+      clearTestVedeniInput.removeEventListener("change", syncConfirmDisabled);
+      clearTestCloseBtn?.removeEventListener("click", onCancel);
+      clearTestCancelBtn?.removeEventListener("click", onCancel);
+      clearTestConfirmBtn.removeEventListener("click", onConfirm);
+      document.removeEventListener("keydown", onKeyDown);
+      clearTestModal.removeEventListener("click", onBackdrop);
+      resolve(result);
+    };
+
+    const onCancel = () => cleanup(null);
+    const onConfirm = () => {
+      const akce = clearTestAkceInput.checked;
+      const vedeni = clearTestVedeniInput.checked;
+      if (!akce && !vedeni) return;
+      cleanup({ akce, vedeni });
+    };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") cleanup(null);
+    };
+    const onBackdrop = (e) => {
+      if (e.target === clearTestModal) cleanup(null);
+    };
+
+    clearTestAkceInput.addEventListener("change", syncConfirmDisabled);
+    clearTestVedeniInput.addEventListener("change", syncConfirmDisabled);
+    clearTestCloseBtn?.addEventListener("click", onCancel);
+    clearTestCancelBtn?.addEventListener("click", onCancel);
+    clearTestConfirmBtn.addEventListener("click", onConfirm);
+    document.addEventListener("keydown", onKeyDown);
+    clearTestModal.addEventListener("click", onBackdrop);
+    clearTestConfirmBtn.focus();
+  });
+}
+
+clearTestDataBtn?.addEventListener("click", async () => {
+  if (!isTesting || !state.currentUser) return;
+
+  const selection = await openClearTestModal();
+  if (!selection || (!selection.akce && !selection.vedeni)) return;
+
+  clearTimeout(clearBtnResetTimer);
+  clearTestDataBtn.disabled = true;
+  if (syncTestDataBtn) syncTestDataBtn.disabled = true;
+  clearTestDataBtn.textContent = "Mažu testovací data…";
+
+  let clearedOk = false;
+  try {
+    const [akceCount, vedeniCount] = await Promise.all([
+      selection.akce ? clearTestCollection("akce", "flyerPath") : Promise.resolve(null),
+      selection.vedeni ? clearTestCollection("vedeni", "photoPath") : Promise.resolve(null)
+    ]);
+
+    const summaryParts = [];
+    const changes = [];
+    if (akceCount !== null) {
+      summaryParts.push(`${akceCount} akcí`);
+      changes.push(`Akce: smazáno ${akceCount} záznamů z test_akce`);
+    }
+    if (vedeniCount !== null) {
+      summaryParts.push(`${vedeniCount} vedoucích`);
+      changes.push(`Vedení: smazáno ${vedeniCount} záznamů z test_vedeni`);
+    }
+
+    await logAction(
+      "delete",
+      "system",
+      "Smazání testovacích dat",
+      `Smazáno (${summaryParts.join(", ")})`,
+      changes
+    );
+
+    await Promise.all([
+      selection.akce ? loadEvents() : Promise.resolve(),
+      selection.vedeni ? loadLeaders() : Promise.resolve(),
+      (viewLog && !viewLog.hidden) || state.cachedLogs.length > 0 ? loadLogs() : Promise.resolve()
+    ]);
+
+    clearedOk = true;
+    clearTestDataBtn.textContent = `Smazáno ✓ (${summaryParts.join(", ")})`;
+    clearBtnResetTimer = setTimeout(() => {
+      clearTestDataBtn.textContent = CLEAR_TEST_BTN_LABEL;
+    }, 3500);
+  } catch (err) {
+    console.error("Chyba při mazání testovacích dat:", err);
+    alert("Nepodařilo se smazat testovací data: " + err.message);
+  } finally {
+    clearTestDataBtn.disabled = false;
+    if (syncTestDataBtn) syncTestDataBtn.disabled = false;
+    if (!clearedOk) {
+      clearTestDataBtn.textContent = CLEAR_TEST_BTN_LABEL;
+    }
+  }
+});
 
 syncTestDataBtn?.addEventListener("click", async () => {
   if (!isTesting || !state.currentUser) return;
@@ -198,6 +363,7 @@ onAuthStateChanged(auth, async (user) => {
     if (adminView) adminView.hidden = true;
     if (userBar) userBar.hidden = true;
     if (syncTestDataBtn) syncTestDataBtn.hidden = true;
+    if (clearTestDataBtn) clearTestDataBtn.hidden = true;
     return;
   }
 
@@ -217,26 +383,8 @@ onAuthStateChanged(auth, async (user) => {
   if (adminView) adminView.hidden = false;
   if (userBar) userBar.hidden = false;
   if (syncTestDataBtn) syncTestDataBtn.hidden = !isTesting;
+  if (clearTestDataBtn) clearTestDataBtn.hidden = !isTesting;
 
-  // Pokud je přihlášen Superadmin, zkontrolujeme zda existuje jeho dokument v admins a případně ho automaticky inicializujeme
-  if (user.email?.toLowerCase() === SUPERADMIN_EMAIL) {
-    try {
-      const superDocRef = doc(db, "admins", SUPERADMIN_EMAIL);
-      const superDoc = await getDoc(superDocRef);
-      if (!superDoc.exists()) {
-        await setDoc(superDocRef, {
-          email: SUPERADMIN_EMAIL,
-          name: "Adam",
-          isSuperadmin: true,
-          editedAt: serverTimestamp(),
-          editedBy: SUPERADMIN_EMAIL
-        });
-      }
-    } catch (err) {
-      console.warn("Automatická inicializace Superadmina se nezdařila:", err);
-    }
-  }
-
-  await loadAdmins();
+  await Promise.all([loadAdmins(), loadNotifications()]);
   await Promise.all([loadEvents(), loadLeaders()]);
 });

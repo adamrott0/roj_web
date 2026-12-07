@@ -120,9 +120,14 @@ async function initializeComponents() {
     ]);
     componentsLoaded = true;
     const testingBadge = document.getElementById("header-testing-badge");
+    const testingBanner = document.getElementById("header-testing-banner");
     if (testingBadge) {
       testingBadge.hidden = !isTesting;
     }
+    if (testingBanner) {
+      testingBanner.hidden = !isTesting;
+    }
+    document.body.classList.toggle("is-testing-mode", isTesting);
     setupNavigation();
     setupStickyHeader();
     updateAuthUI(currentUser);

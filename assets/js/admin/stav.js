@@ -2,18 +2,24 @@
  * Sdílený stav administrace a pomocné funkce pro zobrazení přezdívek správců.
  */
 
-export const SUPERADMIN_EMAIL = "adam.rott@modrykruh.cz";
-
 export const state = {
   currentUser: null,
   cachedEvents: [],
   cachedLeaders: [],
   cachedAdmins: [],
-  cachedLogs: []
+  cachedLogs: [],
+  notificationConfig: null
 };
 
+export function isAdminSuper(adm) {
+  return Boolean(adm && adm.isSuperadmin === true);
+}
+
 export function isCurrentUserSuperadmin() {
-  return state.currentUser?.email?.toLowerCase() === SUPERADMIN_EMAIL;
+  const email = state.currentUser?.email?.toLowerCase();
+  if (!email) return false;
+  const found = state.cachedAdmins.find((a) => (a.email || a.id || "").toLowerCase() === email);
+  return isAdminSuper(found);
 }
 
 export function getAdminDisplayName(email) {
