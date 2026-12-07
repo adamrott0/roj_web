@@ -1,0 +1,384 @@
+import { db } from "../firebase-config.js";
+import {
+  doc, getDoc, setDoc, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { escapeHtml, formatTimestamp } from "../utils.js";
+import { state, getAdminDisplayFullName } from "./stav.js";
+import { logAction } from "./historie.js";
+
+/**
+ * Sekce Oznámení (admin/notifikace) – příjemci a parametry automatických e-mailů.
+ */
+
+const NOTIFICATIONS_DOC_REF = doc(db, "admin", "notifikace");
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const DEFAULT_CONFIG = {
+  weeklyCheckEnabled: true,
+  weeklyCheckMode: "always",
+  weeklyCheckEmails: [],
+  missingFlyerEnabled: true,
+  missingFlyerDaysBefore: 10,
+  missingFlyerUrgentDays: 3,
+  missingFlyerEmails: []
+};
+
+const WEEKLY_MODE_LABELS = {
+  always: "Vždy",
+  issues_only: "Jen při chybě nebo varování"
+};
+
+let currentConfig = { ...DEFAULT_CONFIG };
+let isLoaded = false;
+let statusResetTimer = null;
+
+let statusEl = null;
+let metaEl = null;
+let suggestionsEl = null;
+
+let weeklyEnabledInput = null;
+let weeklyModeSelect = null;
+let weeklyChipsEl = null;
+let weeklyAddForm = null;
+let weeklyAddInput = null;
+
+let flyerEnabledInput = null;
+let flyerDaysInput = null;
+let flyerUrgentDaysInput = null;
+let flyerErrorEl = null;
+let flyerChipsEl = null;
+let flyerAddForm = null;
+let flyerAddInput = null;
+
+function normalizeEmailList(list) {
+  if (!Array.isArray(list)) return [];
+  const unique = new Set();
+  for (const raw of list) {
+    const email = String(raw || "").trim().toLowerCase();
+    if (EMAIL_RE.test(email)) unique.add(email);
+  }
+  return Array.from(unique);
+}
+
+function normalizeConfig(data = {}) {
+  const daysRaw = Number(data.missingFlyerDaysBefore);
+  const urgentRaw = Number(data.missingFlyerUrgentDays);
+  const daysBefore = Number.isInteger(daysRaw) && daysRaw >= 1 && daysRaw <= 60
+    ? daysRaw
+    : DEFAULT_CONFIG.missingFlyerDaysBefore;
+  const urgentDays = Number.isInteger(urgentRaw) && urgentRaw >= 0 && urgentRaw <= 30
+    ? urgentRaw
+    : DEFAULT_CONFIG.missingFlyerUrgentDays;
+
+  return {
+    weeklyCheckEnabled: data.weeklyCheckEnabled !== false,
+    weeklyCheckMode: data.weeklyCheckMode === "issues_only" ? "issues_only" : "always",
+    weeklyCheckEmails: normalizeEmailList(data.weeklyCheckEmails),
+    missingFlyerEnabled: data.missingFlyerEnabled !== false,
+    missingFlyerDaysBefore: daysBefore,
+    missingFlyerUrgentDays: urgentDays > 0 && urgentDays >= daysBefore ? 0 : urgentDays,
+    missingFlyerEmails: normalizeEmailList(data.missingFlyerEmails),
+    editedAt: data.editedAt || null,
+    editedBy: data.editedBy || ""
+  };
+}
+
+function showStatus(text, isError = false) {
+  if (!statusEl) return;
+  clearTimeout(statusResetTimer);
+  statusEl.textContent = text;
+  statusEl.style.color = isError ? "#a3362f" : "";
+  if (text && !isError) {
+    statusResetTimer = setTimeout(() => {
+      if (statusEl.textContent === text) statusEl.textContent = "";
+    }, 2500);
+  }
+}
+
+function showFlyerError(msg) {
+  if (!flyerErrorEl) return;
+  if (!msg) {
+    flyerErrorEl.textContent = "";
+    flyerErrorEl.hidden = true;
+    return;
+  }
+  flyerErrorEl.textContent = msg;
+  flyerErrorEl.hidden = false;
+}
+
+function renderEmailChips(container, emails, listKey, emptyText) {
+  if (!container) return;
+  if (!emails.length) {
+    container.innerHTML = `<span class="meta email-chips__empty">${escapeHtml(emptyText)}</span>`;
+    return;
+  }
+
+  container.innerHTML = emails.map((email) => `
+    <span class="email-chip">
+      <span>${escapeHtml(email)}</span>
+      <button type="button" class="email-chip__remove" data-remove-list="${listKey}" data-remove-email="${escapeHtml(email)}" aria-label="Odebrat ${escapeHtml(email)}">×</button>
+    </span>
+  `).join("");
+}
+
+function renderMeta() {
+  if (!metaEl) return;
+  const baseNote = "Nastavení se ukládá jednotně pro celý web (admin/notifikace). Při výpadku Firebase nebo prázdném seznamu slouží jako záloha FALLBACK_MAIL_TO v GitHub Secrets.";
+  if (currentConfig.editedBy || currentConfig.editedAt) {
+    const who = getAdminDisplayFullName(currentConfig.editedBy);
+    const when = formatTimestamp(currentConfig.editedAt);
+    metaEl.textContent = `Poslední úprava: ${when} (${who}) · ${baseNote}`;
+  } else {
+    metaEl.textContent = baseNote;
+  }
+}
+
+function renderNotifications() {
+  if (weeklyEnabledInput) weeklyEnabledInput.checked = currentConfig.weeklyCheckEnabled;
+  if (weeklyModeSelect) weeklyModeSelect.value = currentConfig.weeklyCheckMode;
+  renderEmailChips(
+    weeklyChipsEl,
+    currentConfig.weeklyCheckEmails,
+    "weekly",
+    "Zatím bez příjemců (použije se záložní e-mail v GitHub Secrets)"
+  );
+
+  if (flyerEnabledInput) flyerEnabledInput.checked = currentConfig.missingFlyerEnabled;
+  if (flyerDaysInput) flyerDaysInput.value = String(currentConfig.missingFlyerDaysBefore);
+  if (flyerUrgentDaysInput) flyerUrgentDaysInput.value = String(currentConfig.missingFlyerUrgentDays);
+  renderEmailChips(
+    flyerChipsEl,
+    currentConfig.missingFlyerEmails,
+    "flyer",
+    "Zatím bez příjemců"
+  );
+
+  renderMeta();
+}
+
+export function refreshNotificationSuggestions() {
+  if (!suggestionsEl) return;
+  const emails = new Set();
+  state.cachedAdmins.forEach((adm) => {
+    const email = String(adm.email || adm.id || "").trim().toLowerCase();
+    if (EMAIL_RE.test(email)) emails.add(email);
+  });
+
+  const sorted = Array.from(emails).sort((a, b) => a.localeCompare(b, "cs"));
+  suggestionsEl.replaceChildren(...sorted.map((email) => {
+    const opt = document.createElement("option");
+    opt.value = email;
+    return opt;
+  }));
+}
+
+export async function loadNotifications() {
+  if (!statusEl) return;
+  if (!isLoaded) showStatus("Načítám nastavení…");
+
+  try {
+    const snap = await getDoc(NOTIFICATIONS_DOC_REF);
+    currentConfig = snap.exists() ? normalizeConfig(snap.data()) : { ...DEFAULT_CONFIG };
+    isLoaded = true;
+    refreshNotificationSuggestions();
+    renderNotifications();
+    if (statusEl.textContent === "Načítám nastavení…") statusEl.textContent = "";
+  } catch (err) {
+    console.error("Chyba při načítání oznámení:", err);
+    showStatus("Chyba při načítání nastavení: " + err.message, true);
+  }
+}
+
+async function saveNotifications(patch, targetName, changes) {
+  const prevConfig = { ...currentConfig };
+  const nextConfig = normalizeConfig({ ...currentConfig, ...patch });
+
+  showStatus("Ukládám…");
+  try {
+    const payload = {
+      weeklyCheckEnabled: nextConfig.weeklyCheckEnabled,
+      weeklyCheckMode: nextConfig.weeklyCheckMode,
+      weeklyCheckEmails: nextConfig.weeklyCheckEmails,
+      missingFlyerEnabled: nextConfig.missingFlyerEnabled,
+      missingFlyerDaysBefore: nextConfig.missingFlyerDaysBefore,
+      missingFlyerUrgentDays: nextConfig.missingFlyerUrgentDays,
+      missingFlyerEmails: nextConfig.missingFlyerEmails,
+      editedAt: serverTimestamp(),
+      editedBy: state.currentUser?.email || ""
+    };
+
+    await setDoc(NOTIFICATIONS_DOC_REF, payload, { merge: true });
+    currentConfig = {
+      ...nextConfig,
+      editedAt: new Date(),
+      editedBy: state.currentUser?.email || ""
+    };
+    isLoaded = true;
+    renderNotifications();
+    showStatus("Uloženo ✓");
+    await logAction("update", "oznameni", targetName, "", changes);
+  } catch (err) {
+    console.error("Chyba při ukládání oznámení:", err);
+    currentConfig = prevConfig;
+    renderNotifications();
+    showStatus("Chyba při ukládání: " + err.message, true);
+  }
+}
+
+function handleAddEmail(listKey, inputEl) {
+  if (!inputEl) return;
+  const email = inputEl.value.trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) {
+    inputEl.setCustomValidity("Zadej platnou e-mailovou adresu.");
+    inputEl.reportValidity();
+    return;
+  }
+  inputEl.setCustomValidity("");
+
+  const isWeekly = listKey === "weekly";
+  const field = isWeekly ? "weeklyCheckEmails" : "missingFlyerEmails";
+  const targetName = isWeekly ? "Týdenní kontrola webu" : "Hlídač chybějících lístečků";
+  const existing = currentConfig[field];
+
+  if (existing.includes(email)) {
+    showStatus("E-mail už v seznamu je.");
+    inputEl.value = "";
+    return;
+  }
+
+  inputEl.value = "";
+  saveNotifications(
+    { [field]: [...existing, email] },
+    targetName,
+    [`Přidán příjemce: ${email}`]
+  );
+}
+
+function handleRemoveEmail(listKey, email) {
+  const isWeekly = listKey === "weekly";
+  const field = isWeekly ? "weeklyCheckEmails" : "missingFlyerEmails";
+  const targetName = isWeekly ? "Týdenní kontrola webu" : "Hlídač chybějících lístečků";
+  const nextList = currentConfig[field].filter((item) => item !== email);
+  if (nextList.length === currentConfig[field].length) return;
+
+  saveNotifications(
+    { [field]: nextList },
+    targetName,
+    [`Odebrán příjemce: ${email}`]
+  );
+}
+
+function formatDaysLabel(days) {
+  if (days === 0) return "vypnuto";
+  if (days === 1) return "1 den";
+  if (days >= 2 && days <= 4) return `${days} dny`;
+  return `${days} dní`;
+}
+
+function handleFlyerDaysChange() {
+  if (!flyerDaysInput || !flyerUrgentDaysInput) return;
+  const days = Number(flyerDaysInput.value);
+  const urgent = Number(flyerUrgentDaysInput.value);
+
+  if (!Number.isInteger(days) || days < 1 || days > 60) {
+    showFlyerError("1. upozornění musí být celé číslo od 1 do 60 dní.");
+    return;
+  }
+  if (!Number.isInteger(urgent) || urgent < 0 || urgent > 30) {
+    showFlyerError("Urgentní připomínka musí být celé číslo od 0 do 30 dní.");
+    return;
+  }
+  if (urgent > 0 && urgent >= days) {
+    showFlyerError("Urgentní připomínka musí být méně dní před akcí než 1. upozornění.");
+    return;
+  }
+  showFlyerError("");
+
+  const changes = [];
+  if (days !== currentConfig.missingFlyerDaysBefore) {
+    changes.push(`1. upozornění: ${formatDaysLabel(currentConfig.missingFlyerDaysBefore)} → ${formatDaysLabel(days)}`);
+  }
+  if (urgent !== currentConfig.missingFlyerUrgentDays) {
+    changes.push(`Urgentní připomínka: ${formatDaysLabel(currentConfig.missingFlyerUrgentDays)} → ${formatDaysLabel(urgent)}`);
+  }
+  if (!changes.length) return;
+
+  saveNotifications(
+    { missingFlyerDaysBefore: days, missingFlyerUrgentDays: urgent },
+    "Hlídač chybějících lístečků",
+    changes
+  );
+}
+
+export function initNotifications() {
+  statusEl = document.getElementById("notifications-status");
+  metaEl = document.getElementById("notifications-meta");
+  suggestionsEl = document.getElementById("admin-email-suggestions");
+
+  weeklyEnabledInput = document.getElementById("notif-weekly-enabled");
+  weeklyModeSelect = document.getElementById("notif-weekly-mode");
+  weeklyChipsEl = document.getElementById("notif-weekly-chips");
+  weeklyAddForm = document.getElementById("notif-weekly-add-form");
+  weeklyAddInput = document.getElementById("notif-weekly-input");
+
+  flyerEnabledInput = document.getElementById("notif-flyer-enabled");
+  flyerDaysInput = document.getElementById("notif-flyer-days");
+  flyerUrgentDaysInput = document.getElementById("notif-flyer-urgent-days");
+  flyerErrorEl = document.getElementById("notif-flyer-error");
+  flyerChipsEl = document.getElementById("notif-flyer-chips");
+  flyerAddForm = document.getElementById("notif-flyer-add-form");
+  flyerAddInput = document.getElementById("notif-flyer-input");
+
+  weeklyEnabledInput?.addEventListener("change", () => {
+    const enabled = weeklyEnabledInput.checked;
+    if (enabled === currentConfig.weeklyCheckEnabled) return;
+    saveNotifications(
+      { weeklyCheckEnabled: enabled },
+      "Týdenní kontrola webu",
+      [`Stav: ${currentConfig.weeklyCheckEnabled ? "Zapnuto" : "Pozastaveno"} → ${enabled ? "Zapnuto" : "Pozastaveno"}`]
+    );
+  });
+
+  weeklyModeSelect?.addEventListener("change", () => {
+    const mode = weeklyModeSelect.value === "issues_only" ? "issues_only" : "always";
+    if (mode === currentConfig.weeklyCheckMode) return;
+    saveNotifications(
+      { weeklyCheckMode: mode },
+      "Týdenní kontrola webu",
+      [`Režim e-mailů: ${WEEKLY_MODE_LABELS[currentConfig.weeklyCheckMode]} → ${WEEKLY_MODE_LABELS[mode]}`]
+    );
+  });
+
+  weeklyAddInput?.addEventListener("input", () => weeklyAddInput.setCustomValidity(""));
+  weeklyAddForm?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    handleAddEmail("weekly", weeklyAddInput);
+  });
+
+  flyerEnabledInput?.addEventListener("change", () => {
+    const enabled = flyerEnabledInput.checked;
+    if (enabled === currentConfig.missingFlyerEnabled) return;
+    saveNotifications(
+      { missingFlyerEnabled: enabled },
+      "Hlídač chybějících lístečků",
+      [`Stav: ${currentConfig.missingFlyerEnabled ? "Zapnuto" : "Pozastaveno"} → ${enabled ? "Zapnuto" : "Pozastaveno"}`]
+    );
+  });
+
+  flyerDaysInput?.addEventListener("change", handleFlyerDaysChange);
+  flyerUrgentDaysInput?.addEventListener("change", handleFlyerDaysChange);
+
+  flyerAddInput?.addEventListener("input", () => flyerAddInput.setCustomValidity(""));
+  flyerAddForm?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    handleAddEmail("flyer", flyerAddInput);
+  });
+
+  const handleChipClick = (e) => {
+    const btn = e.target.closest("[data-remove-email]");
+    if (!btn) return;
+    handleRemoveEmail(btn.dataset.removeList, btn.dataset.removeEmail);
+  };
+  weeklyChipsEl?.addEventListener("click", handleChipClick);
+  flyerChipsEl?.addEventListener("click", handleChipClick);
+}

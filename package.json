@@ -4,5 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Webové stránky oddílu ROJ",
-  "scripts": {}
+  "scripts": {
+    "check:site": "node scripts/kontrola-webu.mjs"
+  }
 }

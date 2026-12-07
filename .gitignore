@@ -1,6 +1,8 @@
 # Antigravity / editor / temp
 TODO.md
 unused/
+artifacts/
+node_modules/
 .DS_Store
 Thumbs.db
 *.log

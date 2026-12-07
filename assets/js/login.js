@@ -10,7 +10,8 @@ import { initSharedModals, confirmAction } from "./admin/dialogy.js";
 import { initEvents, loadEvents, renderEvents } from "./admin/akce.js";
 import { initLeaders, loadLeaders, renderLeaders } from "./admin/vedeni.js";
 import { initAdmins, loadAdmins } from "./admin/spravci.js";
-import { initLogs, loadLogs, renderLogs } from "./admin/historie.js";
+import { initNotifications, loadNotifications, refreshNotificationSuggestions } from "./admin/oznameni.js";
+import { initLogs, loadLogs, renderLogs, logAction } from "./admin/historie.js";
 
 /**
  * Vstupní bod administrace (/admin/) – přihlášení přes Google, inicializace Superadmina a přepínání záložek.
@@ -29,10 +30,12 @@ let syncBtnResetTimer = null;
 const tabBtnAkce = document.getElementById("tab-btn-akce");
 const tabBtnVedeni = document.getElementById("tab-btn-vedeni");
 const tabBtnAdmins = document.getElementById("tab-btn-admins");
+const tabBtnOznameni = document.getElementById("tab-btn-oznameni");
 const tabBtnLog = document.getElementById("tab-btn-log");
 const viewAkce = document.getElementById("view-akce");
 const viewVedeni = document.getElementById("view-vedeni");
 const viewAdmins = document.getElementById("view-admins");
+const viewOznameni = document.getElementById("view-oznameni");
 const viewLog = document.getElementById("view-log");
 
 function showAuthError(msg) {
@@ -45,6 +48,7 @@ function switchTab(tabName) {
   const isAkce = tabName === "akce";
   const isVedeni = tabName === "vedeni";
   const isAdmins = tabName === "admins";
+  const isOznameni = tabName === "oznameni";
   const isLog = tabName === "log";
 
   tabBtnAkce?.classList.toggle("is-active", isAkce);
@@ -59,12 +63,18 @@ function switchTab(tabName) {
   tabBtnAdmins?.setAttribute("aria-selected", isAdmins ? "true" : "false");
   if (viewAdmins) viewAdmins.hidden = !isAdmins;
 
+  tabBtnOznameni?.classList.toggle("is-active", isOznameni);
+  tabBtnOznameni?.setAttribute("aria-selected", isOznameni ? "true" : "false");
+  if (viewOznameni) viewOznameni.hidden = !isOznameni;
+
   tabBtnLog?.classList.toggle("is-active", isLog);
   tabBtnLog?.setAttribute("aria-selected", isLog ? "true" : "false");
   if (viewLog) viewLog.hidden = !isLog;
 
   if (isAdmins) {
     loadAdmins();
+  } else if (isOznameni) {
+    loadNotifications();
   } else if (isLog) {
     loadLogs();
   }
@@ -73,9 +83,11 @@ function switchTab(tabName) {
 initSharedModals();
 initEvents();
 initLeaders();
+initNotifications();
 initLogs();
 initAdmins({
   onAdminsChanged: () => {
+    refreshNotificationSuggestions();
     if (state.cachedEvents.length) renderEvents();
     if (state.cachedLeaders.length) renderLeaders();
     if (state.cachedLogs.length) renderLogs();
@@ -85,6 +97,7 @@ initAdmins({
 tabBtnAkce?.addEventListener("click", () => switchTab("akce"));
 tabBtnVedeni?.addEventListener("click", () => switchTab("vedeni"));
 tabBtnAdmins?.addEventListener("click", () => switchTab("admins"));
+tabBtnOznameni?.addEventListener("click", () => switchTab("oznameni"));
 tabBtnLog?.addEventListener("click", () => switchTab("log"));
 
 async function copyProdCollectionToTest(baseName, stripPathField) {
@@ -136,7 +149,21 @@ syncTestDataBtn?.addEventListener("click", async () => {
       copyProdCollectionToTest("akce", "flyerPath"),
       copyProdCollectionToTest("vedeni", "photoPath")
     ]);
-    await Promise.all([loadEvents(), loadLeaders()]);
+    await logAction(
+      "update",
+      "system",
+      "Synchronizace testovacích dat",
+      `Nakopírováno z ostré databáze (${akceCount} akcí, ${vedeniCount} vedoucích)`,
+      [
+        `Akce: nakopírováno ${akceCount} záznamů do test_akce`,
+        `Vedení: nakopírováno ${vedeniCount} záznamů do test_vedeni`
+      ]
+    );
+    await Promise.all([
+      loadEvents(),
+      loadLeaders(),
+      (viewLog && !viewLog.hidden) || state.cachedLogs.length > 0 ? loadLogs() : Promise.resolve()
+    ]);
     copiedOk = true;
     syncTestDataBtn.textContent = `Nakopírováno ✓ (${akceCount} akcí, ${vedeniCount} vedoucích)`;
     syncBtnResetTimer = setTimeout(() => {

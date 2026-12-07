@@ -48,6 +48,9 @@
           <button type="button" class="admin-tab" id="tab-btn-admins" data-tab="admins" role="tab" aria-selected="false" aria-controls="view-admins">
             Správci <span id="count-admins" class="admin-tab-count">0</span>
           </button>
+          <button type="button" class="admin-tab" id="tab-btn-oznameni" data-tab="oznameni" role="tab" aria-selected="false" aria-controls="view-oznameni">
+            Oznámení
+          </button>
           <button type="button" class="admin-tab" id="tab-btn-log" data-tab="log" role="tab" aria-selected="false" aria-controls="view-log">
             Historie změn
           </button>
@@ -116,6 +119,81 @@
           </div>
         </section>
 
+        <!-- Záložka: Oznámení -->
+        <section id="view-oznameni" role="tabpanel" aria-labelledby="tab-btn-oznameni" hidden>
+          <div class="admin-section-header">
+            <h2 class="admin-section-title">Automatická upozornění e-mailem</h2>
+            <span id="notifications-status" class="meta" aria-live="polite"></span>
+          </div>
+          <datalist id="admin-email-suggestions"></datalist>
+
+          <div class="notifications-grid">
+            <div class="admin-card notification-card">
+              <h3>Týdenní kontrola webu</h3>
+              <p class="meta notification-card__desc">
+                Automaticky běží každé pondělí kolem 5:00 přes GitHub Actions (Playwright). Při chybě nebo varování vždy automaticky přiloží screenshoty postižených stránek.
+              </p>
+
+              <label class="notification-toggle">
+                <input type="checkbox" id="notif-weekly-enabled">
+                <span>Aktivní (posílat e-maily z týdenní kontroly)</span>
+              </label>
+
+              <label class="notification-field">
+                <span>Kdy posílat e-mail</span>
+                <select id="notif-weekly-mode">
+                  <option value="always">Vždy po každém běhu (OK, varování i chyby)</option>
+                  <option value="issues_only">Jen při chybě nebo varování</option>
+                </select>
+              </label>
+
+              <div class="notification-field">
+                <span>Příjemci e-mailů</span>
+                <div id="notif-weekly-chips" class="email-chips"></div>
+                <form id="notif-weekly-add-form" class="email-add-form">
+                  <input type="email" id="notif-weekly-input" list="admin-email-suggestions" placeholder="Přidat e-mail…" aria-label="Přidat e-mail pro týdenní kontrolu webu" required>
+                  <button type="submit" class="btn secondary btn-sm">Přidat</button>
+                </form>
+              </div>
+            </div>
+
+            <div class="admin-card notification-card">
+              <h3>Hlídač chybějících lístečků</h3>
+              <p class="meta notification-card__desc">
+                Denní kontrola nadcházejících viditelných akcí bez nahraného lístečku. (Nastavení je připraveno pro napojení denního hlídače.)
+              </p>
+
+              <label class="notification-toggle">
+                <input type="checkbox" id="notif-flyer-enabled">
+                <span>Aktivní (hlídat chybějící lístečky)</span>
+              </label>
+
+              <div class="notifications-days-grid">
+                <label class="notification-field">
+                  <span>1. upozornění (dní před akcí)</span>
+                  <input type="number" id="notif-flyer-days" min="1" max="60" step="1">
+                </label>
+                <label class="notification-field">
+                  <span>Urgentní připomínka (dní předem, 0 = vypnuto)</span>
+                  <input type="number" id="notif-flyer-urgent-days" min="0" max="30" step="1">
+                </label>
+              </div>
+              <p id="notif-flyer-error" class="status error" hidden></p>
+
+              <div class="notification-field">
+                <span>Příjemci e-mailů</span>
+                <div id="notif-flyer-chips" class="email-chips"></div>
+                <form id="notif-flyer-add-form" class="email-add-form">
+                  <input type="email" id="notif-flyer-input" list="admin-email-suggestions" placeholder="Přidat e-mail…" aria-label="Přidat e-mail pro hlídač chybějících lístečků" required>
+                  <button type="submit" class="btn secondary btn-sm">Přidat</button>
+                </form>
+              </div>
+            </div>
+          </div>
+
+          <p id="notifications-meta" class="meta notifications-meta"></p>
+        </section>
+
         <!-- Záložka: Historie změn -->
         <section id="view-log" role="tabpanel" aria-labelledby="tab-btn-log" hidden>
           <div class="admin-section-header">
@@ -128,6 +206,8 @@
               <option value="akce">Akce</option>
               <option value="vedeni">Vedení</option>
               <option value="admin">Správci</option>
+              <option value="oznameni">Oznámení</option>
+              <option value="system">Systém</option>
             </select>
             <select id="filter-log-action" class="admin-filter-select" aria-label="Filtrovat podle typu akce">
               <option value="all">Všechny akce</option>

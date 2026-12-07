@@ -1,0 +1,56 @@
+name: Týdenní kontrola webu
+
+on:
+  push:
+    # Dočasně pro vyzkoušení z větve testing (po otestování odstranit)
+    branches:
+      - testing
+  schedule:
+    # Každé pondělí v 03:00 UTC (05:00 letního / 04:00 zimního času)
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      site_url:
+        description: "URL webu ke kontrole (výchozí ostrý web)"
+        required: false
+        default: "https://www.oddil-roj.cz"
+
+jobs:
+  kontrola:
+    name: Kontrola veřejného webu
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Stažení repozitáře
+        uses: actions/checkout@v4
+
+      - name: Nastavení Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Instalace Playwright a Chromia
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+
+      - name: Spuštění kontroly webu
+        env:
+          SITE_URL: ${{ inputs.site_url || 'https://www.oddil-roj.cz' }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RESEND_FROM: ${{ secrets.RESEND_FROM }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FALLBACK_MAIL_TO: ${{ secrets.FALLBACK_MAIL_TO }}
+          TRIGGER_EVENT: ${{ github.event_name }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/kontrola-webu.mjs
+
+      - name: Uložení screenshotů (30 dní)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshoty-kontroly-${{ github.run_number }}
+          path: artifacts/screenshots
+          retention-days: 30
+          if-no-files-found: ignore

@@ -264,7 +264,9 @@ export function renderLogs() {
   const targetTypeLabels = {
     akce: "Akce",
     vedeni: "Vedení",
-    admin: "Správci"
+    admin: "Správci",
+    oznameni: "Oznámení",
+    system: "Systém"
   };
 
   const rowsHtml = shownLogs.map((item) => {
@@ -422,7 +424,14 @@ async function deleteLogEntry(logItem) {
 
 function showLogDetail(logItem) {
   if (!logDetailModal || !logItem) return;
-  const targetLabel = logItem.targetType === "akce" ? "akce" : (logItem.targetType === "vedeni" ? "vedoucího" : (logItem.targetType === "admin" ? "správce" : "položky"));
+  const targetLabelMap = {
+    akce: "akce",
+    vedeni: "vedoucího",
+    admin: "správce",
+    oznameni: "oznámení",
+    system: "systému"
+  };
+  const targetLabel = targetLabelMap[logItem.targetType] || "položky";
   if (logDetailTitle) {
     logDetailTitle.textContent = `Změny u ${targetLabel} „${logItem.targetName || ""}“`;
   }

@@ -34,16 +34,20 @@
   font-weight: 600;
 }
 
-/* Záložky v administraci - VŽDY vedle sebe bez posuvníku */
+/* Záložky v administraci */
 .admin-tabs {
   display: flex;
-  justify-content: center;
+  justify-content: safe center;
   align-items: center;
   gap: clamp(.15rem, 1vw, .5rem);
   border-bottom: 2px solid var(--line);
   margin-bottom: 1.5rem;
   flex-wrap: nowrap !important;
-  overflow: visible;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.admin-tabs::-webkit-scrollbar {
+  display: none;
 }
 .admin-tab {
   padding: .5rem clamp(.25rem, 1.2vw, .75rem);
@@ -578,4 +582,142 @@
   .modal-form-card { padding: 1.15rem; }
   .admin-tab { gap: .2rem; font-size: clamp(0.68rem, 2.8vw, 0.92rem); }
   .admin-tab-count { padding: .1rem .35rem; }
+}
+
+/* Záložka Oznámení */
+.notifications-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+.notification-card {
+  display: flex;
+  flex-direction: column;
+  gap: .9rem;
+  padding: 1.25rem;
+  margin-bottom: 0;
+}
+.notification-card h3 {
+  margin: 0;
+  font-size: 1.15rem;
+  color: var(--forest);
+}
+.notification-card__desc {
+  margin: 0;
+  font-size: .86rem;
+  line-height: 1.45;
+}
+.notification-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  font-size: .92rem;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+.notification-toggle input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--forest);
+  flex-shrink: 0;
+}
+.notification-field {
+  display: flex;
+  flex-direction: column;
+  gap: .4rem;
+  font-size: .86rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.notification-field select,
+.notification-field input[type="number"] {
+  font: inherit;
+  font-weight: 400;
+  padding: .45rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: .35rem;
+  background: var(--white);
+  color: var(--ink);
+}
+.notifications-days-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
+}
+.email-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+  min-height: 1.8rem;
+}
+.email-chips__empty {
+  font-weight: 400;
+  font-size: .84rem;
+}
+.email-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .24rem .35rem .24rem .6rem;
+  border-radius: 999px;
+  background: var(--moss);
+  border: 1px solid var(--line);
+  color: var(--forest);
+  font-size: .83rem;
+  font-weight: 500;
+}
+.email-chip__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.email-chip__remove:hover,
+.email-chip__remove:focus-visible {
+  background: rgba(163, 54, 47, .14);
+  color: #a3362f;
+}
+.email-add-form {
+  display: flex;
+  gap: .5rem;
+  margin-top: .15rem;
+}
+.email-add-form input[type="email"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: inherit;
+  font-weight: 400;
+  padding: .45rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: .35rem;
+  background: var(--white);
+  color: var(--ink);
+}
+.notifications-meta {
+  margin-top: .9rem;
+  font-size: .82rem;
+  line-height: 1.45;
+}
+
+@media (max-width: 52rem) {
+  .notifications-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 44rem) {
+  .notifications-days-grid {
+    grid-template-columns: 1fr;
+  }
 }
