@@ -161,8 +161,8 @@ export function renderLeaders() {
           ${ldr.phone ? `<div class="admin-cell-sub"><a href="tel:${escapeHtml(ldr.phone.replace(/\s+/g, ""))}">${escapeHtml(ldr.phone)}</a></div>` : (!ldr.mail ? `<span class="meta">–</span>` : "")}
         </td>
         <td class="admin-table-actions">
-          <button type="button" class="btn secondary btn-sm" data-edit-leader="${ldr.id}">Upravit</button>
-          <button type="button" class="btn danger btn-sm" data-delete-leader="${ldr.id}">Smazat</button>
+          <button type="button" class="btn secondary btn-sm" data-edit-leader="${escapeHtml(ldr.id)}">Upravit</button>
+          <button type="button" class="btn danger btn-sm" data-delete-leader="${escapeHtml(ldr.id)}">Smazat</button>
         </td>
         <td style="white-space: nowrap;">
           <div class="admin-cell-main" title="${escapeHtml(ldr.updatedBy || "")}">${escapeHtml(getAdminDisplayName(ldr.updatedBy))}</div>
@@ -198,9 +198,9 @@ export function renderLeaders() {
           </div>
         </div>
         <div class="admin-mobile-card__actions">
-          <button type="button" class="btn secondary btn-sm" data-detail-leader="${ldr.id}">Detail</button>
-          <button type="button" class="btn secondary btn-sm" data-edit-leader="${ldr.id}">Upravit</button>
-          <button type="button" class="btn danger btn-sm" data-delete-leader="${ldr.id}">Smazat</button>
+          <button type="button" class="btn secondary btn-sm" data-detail-leader="${escapeHtml(ldr.id)}">Detail</button>
+          <button type="button" class="btn secondary btn-sm" data-edit-leader="${escapeHtml(ldr.id)}">Upravit</button>
+          <button type="button" class="btn danger btn-sm" data-delete-leader="${escapeHtml(ldr.id)}">Smazat</button>
         </div>
       </article>
     `;

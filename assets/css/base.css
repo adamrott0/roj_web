@@ -244,6 +244,12 @@ button:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); out
     animation: rojDropdownIn .18s ease;
     transform-origin: top center;
   }
+  .menu-closing .site-navigation {
+    display: flex;
+    animation: rojDropdownOut .15s ease forwards;
+    transform-origin: top center;
+    pointer-events: none;
+  }
   .site-navigation a { padding: .7rem 0; border-bottom: 1px solid var(--line); }
 }
 

@@ -141,14 +141,15 @@
 
           <div class="notifications-grid">
             <div class="admin-card notification-card">
-              <h3>Týdenní kontrola webu</h3>
+              <h3>Denní kontrola webu</h3>
               <p class="meta notification-card__desc">
-                Automaticky běží každé pondělí kolem 5:00 přes GitHub Actions (Playwright). Při chybě nebo varování vždy automaticky přiloží screenshoty postižených stránek.
+                Automaticky běží každý den kolem 5:00 přes GitHub Actions (Playwright). Při chybě nebo varování vždy automaticky přiloží screenshoty postižených stránek.
               </p>
+              <p id="notif-weekly-last-run" class="meta notification-card__status" hidden></p>
 
               <label class="notification-toggle">
                 <input type="checkbox" id="notif-weekly-enabled">
-                <span>Aktivní (posílat e-maily z týdenní kontroly)</span>
+                <span>Aktivní (posílat e-maily z denní kontroly)</span>
               </label>
 
               <label class="notification-field">
@@ -163,7 +164,7 @@
                 <span>Příjemci e-mailů</span>
                 <div id="notif-weekly-chips" class="email-chips"></div>
                 <form id="notif-weekly-add-form" class="email-add-form">
-                  <input type="email" id="notif-weekly-input" list="admin-email-suggestions" placeholder="Přidat e-mail…" aria-label="Přidat e-mail pro týdenní kontrolu webu" required>
+                  <input type="email" id="notif-weekly-input" list="admin-email-suggestions" placeholder="Přidat e-mail…" aria-label="Přidat e-mail pro denní kontrolu webu" required>
                   <button type="submit" class="btn secondary btn-sm">Přidat</button>
                 </form>
               </div>

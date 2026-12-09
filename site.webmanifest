@@ -1,8 +1,11 @@
 {
+  "id": "/",
   "name": "Oddíl ROJ",
   "short_name": "ROJ",
   "description": "Webová aplikace pražského turistického oddílu ROJ",
+  "lang": "cs",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#f5f4ee",
   "theme_color": "#f5f4ee",
@@ -11,13 +14,13 @@
       "src": "assets/img/shared/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "assets/img/shared/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "assets/img/shared/logo.png",

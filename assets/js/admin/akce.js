@@ -4,7 +4,8 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
   escapeHtml, normalizeSearchText, normalizeDigits, matchesContactQuery,
-  formatDateRange, formatTimestamp, formatPhoneNumber, getTodayIso, getSchoolYear, getUniqueSchoolYears
+  formatDateRange, formatTimestamp, formatPhoneNumber, getTodayIso,
+  getSchoolYear, getUniqueSchoolYears, diffCalendarDays, formatDaysRemaining
 } from "../utils.js";
 import { openModal, closeModal } from "../lightbox.js";
 import { state, getAdminDisplayName, getAdminDisplayFullName } from "./stav.js";
@@ -153,25 +154,6 @@ function matchesEventSearch(ev, searchNorm, searchDigits, searchNoSpaces) {
   return matchesContactQuery(ev.mail, ev.phone, searchNorm, searchDigits);
 }
 
-function diffCalendarDays(fromIso, toIso) {
-  if (!fromIso || !toIso) return null;
-  const fromParts = String(fromIso).split("-").map(Number);
-  const toParts = String(toIso).split("-").map(Number);
-  if (fromParts.length !== 3 || toParts.length !== 3) return null;
-  if (fromParts.some(Number.isNaN) || toParts.some(Number.isNaN)) return null;
-
-  const fromUtc = Date.UTC(fromParts[0], fromParts[1] - 1, fromParts[2]);
-  const toUtc = Date.UTC(toParts[0], toParts[1] - 1, toParts[2]);
-  return Math.round((toUtc - fromUtc) / 86400000);
-}
-
-function formatDaysRemainingLabel(days) {
-  if (days === 0) return "dnes";
-  if (days === 1) return "zítra";
-  if (days >= 2 && days <= 4) return `za ${days} dny`;
-  return `za ${days} dní`;
-}
-
 function getMissingFlyerAlert(ev, todayIso) {
   const cfg = state.notificationConfig || {
     missingFlyerEnabled: true,
@@ -183,7 +165,7 @@ function getMissingFlyerAlert(ev, todayIso) {
   const days = diffCalendarDays(todayIso, ev.dateStart);
   if (days === null || days < 0 || days > cfg.missingFlyerDaysBefore) return null;
 
-  const when = formatDaysRemainingLabel(days);
+  const when = formatDaysRemaining(days);
   if (cfg.missingFlyerUrgentDays > 0 && days <= cfg.missingFlyerUrgentDays) {
     return { level: "urgent", days, label: `Chybí lísteček! (${when})` };
   }
@@ -273,8 +255,8 @@ export function renderEvents() {
           ${ev.phone ? `<div class="admin-cell-sub"><a href="tel:${escapeHtml(ev.phone.replace(/\s+/g, ""))}">${escapeHtml(ev.phone)}</a></div>` : (!ev.mail ? `<span class="meta">–</span>` : "")}
         </td>
         <td class="admin-table-actions">
-          <button type="button" class="btn secondary btn-sm" data-edit-event="${ev.id}">Upravit</button>
-          <button type="button" class="btn danger btn-sm" data-delete-event="${ev.id}">Smazat</button>
+          <button type="button" class="btn secondary btn-sm" data-edit-event="${escapeHtml(ev.id)}">Upravit</button>
+          <button type="button" class="btn danger btn-sm" data-delete-event="${escapeHtml(ev.id)}">Smazat</button>
         </td>
         <td style="white-space: nowrap;">
           <div class="admin-cell-main" title="${escapeHtml(ev.updatedBy || "")}">${escapeHtml(getAdminDisplayName(ev.updatedBy))}</div>
@@ -308,9 +290,9 @@ export function renderEvents() {
           </div>
         </div>
         <div class="admin-mobile-card__actions">
-          <button type="button" class="btn secondary btn-sm" data-detail-event="${ev.id}">Detail</button>
-          <button type="button" class="btn secondary btn-sm" data-edit-event="${ev.id}">Upravit</button>
-          <button type="button" class="btn danger btn-sm" data-delete-event="${ev.id}">Smazat</button>
+          <button type="button" class="btn secondary btn-sm" data-detail-event="${escapeHtml(ev.id)}">Detail</button>
+          <button type="button" class="btn secondary btn-sm" data-edit-event="${escapeHtml(ev.id)}">Upravit</button>
+          <button type="button" class="btn danger btn-sm" data-delete-event="${escapeHtml(ev.id)}">Smazat</button>
         </div>
       </article>
     `;

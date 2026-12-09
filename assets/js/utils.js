@@ -3,6 +3,19 @@
  * Formátování datumu, telefonů, timestamps, escapování HTML a stahování souborů.
  */
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function isValidEmail(email) {
+  return EMAIL_RE.test(String(email || "").trim().toLowerCase());
+}
+
+export function createElement(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
 export function escapeHtml(str) {
   return String(str || "").replace(/[&<>"']/g, (c) => (
     { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
@@ -30,12 +43,23 @@ export function matchesContactQuery(mail, phone, searchNorm, searchDigits) {
   return false;
 }
 
-export function formatDate(iso) {
-  if (!iso) return "";
-  const parts = iso.split("-").map(Number);
-  if (parts.length < 3 || parts.some(isNaN)) return iso;
-  const [y, m, d] = parts;
-  return `${d}.\u00A0${m}.\u00A0${y}`;
+export function diffCalendarDays(fromIso, toIso) {
+  if (!fromIso || !toIso) return null;
+  const fromParts = String(fromIso).split("-").map(Number);
+  const toParts = String(toIso).split("-").map(Number);
+  if (fromParts.length !== 3 || toParts.length !== 3) return null;
+  if (fromParts.some(Number.isNaN) || toParts.some(Number.isNaN)) return null;
+
+  const fromUtc = Date.UTC(fromParts[0], fromParts[1] - 1, fromParts[2]);
+  const toUtc = Date.UTC(toParts[0], toParts[1] - 1, toParts[2]);
+  return Math.round((toUtc - fromUtc) / 86400000);
+}
+
+export function formatDaysRemaining(days) {
+  if (days === 0) return "dnes";
+  if (days === 1) return "zítra";
+  if (days >= 2 && days <= 4) return `za ${days} dny`;
+  return `za ${days} dní`;
 }
 
 export function formatDateRange(start, end) {

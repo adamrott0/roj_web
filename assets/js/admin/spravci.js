@@ -2,7 +2,7 @@ import { db } from "../firebase-config.js";
 import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, orderBy, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { escapeHtml, formatTimestamp } from "../utils.js";
+import { escapeHtml, formatTimestamp, isValidEmail } from "../utils.js";
 import { openModal, closeModal } from "../lightbox.js";
 import {
   state, isAdminSuper, isCurrentUserSuperadmin, getAdminDisplayName, getAdminDisplayFullName, updateUserBar
@@ -204,8 +204,7 @@ async function handleAdminSubmit(e) {
   const email = (adminEmailInput?.value || "").trim().toLowerCase();
   const name = (adminNameInput?.value || "").trim();
 
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(email)) {
+  if (!isValidEmail(email)) {
     setAdminStatus("Zadejte prosím platnou e-mailovou adresu.", true);
     adminEmailInput?.focus();
     return;

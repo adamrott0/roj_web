@@ -3,7 +3,7 @@ import {
   collection, getDocs, query, orderBy
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
-  escapeHtml, formatDateRange, getTodayIso, getSchoolYear, getUniqueSchoolYears, sanitizeFilename, downloadImage
+  createElement, escapeHtml, formatDateRange, getTodayIso, getSchoolYear, getUniqueSchoolYears, sanitizeFilename, downloadImage
 } from "./utils.js";
 import {
   GOOGLE_CALENDAR_SUBSCRIBE_URL,
@@ -76,13 +76,6 @@ function fetchEvents() {
     );
   }
   return eventsPromise;
-}
-
-function createElement(tag, className, text) {
-  const element = document.createElement(tag);
-  if (className) element.className = className;
-  if (text !== undefined) element.textContent = text;
-  return element;
 }
 
 function createEventCard(event) {
@@ -506,7 +499,7 @@ async function renderEvents() {
   }
 }
 
-export async function renderNextEvent() {
+async function renderNextEvent() {
   const target = document.querySelector("[data-next-event]");
   if (!target) return;
 

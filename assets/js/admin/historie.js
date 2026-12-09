@@ -281,7 +281,7 @@ export function renderLogs() {
         detailHtml = `
           <div class="admin-cell-sub">
             <span>${escapeHtml(item.changes[0])}</span>
-            <button type="button" class="btn-log-detail" data-show-log-changes="${item.id}" title="Zobrazit všech ${item.changes.length} změn">
+            <button type="button" class="btn-log-detail" data-show-log-changes="${escapeHtml(item.id)}" title="Zobrazit všech ${item.changes.length} změn">
               +${item.changes.length - 1} další (zobrazit detail)
             </button>
           </div>
@@ -332,7 +332,7 @@ export function renderLogs() {
         detailHtml = `
           <div class="admin-mobile-card__sub">
             <span>${escapeHtml(item.changes[0])}</span>
-            <button type="button" class="btn-log-detail" data-show-log-changes="${item.id}" title="Zobrazit všech ${item.changes.length} změn">
+            <button type="button" class="btn-log-detail" data-show-log-changes="${escapeHtml(item.id)}" title="Zobrazit všech ${item.changes.length} změn">
               +${item.changes.length - 1} další
             </button>
           </div>

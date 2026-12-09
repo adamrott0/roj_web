@@ -2,27 +2,33 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
-    function isSuperadmin() {
-      return request.auth != null
-        && request.auth.token.email_verified == true
-        && request.auth.token.email.lower() == 'adam.rott@modrykruh.cz';
-    }
-
     function isAdmin() {
       return request.auth != null
         && request.auth.token.email_verified == true
-        && (
-          isSuperadmin()
-          || firestore.exists(/databases/(default)/documents/admins/$(request.auth.token.email.lower()))
-        );
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && firestore.exists(/databases/(default)/documents/admins/$(request.auth.token.email.lower()));
     }
 
+    function isValidImageUpload() {
+      return request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|gif|avif)');
+    }
+
+    // Veřejné čtení obrázků; zápis a mazání povoleno pouze do složek listecky/ a vedeni/
     match /{allPaths=**} {
       allow read: if true;
+      allow write: if false;
+    }
+
+    match /listecky/{fileName} {
       allow delete: if isAdmin();
-      allow create, update: if isAdmin()
-        && request.resource.size < 5 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
+      allow create, update: if isAdmin() && isValidImageUpload();
+    }
+
+    match /vedeni/{fileName} {
+      allow delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidImageUpload();
     }
   }
 }

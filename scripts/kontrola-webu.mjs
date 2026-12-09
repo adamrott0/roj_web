@@ -90,7 +90,33 @@ function parseFirestoreArray(field) {
   return parseEmailList(values.map((v) => v?.stringValue).filter(Boolean));
 }
 
-async function loadNotificationConfig(errors, warnings) {
+async function getFirestoreAuth(errors, warnings) {
+  if (!FIREBASE_SERVICE_ACCOUNT) {
+    warnings.push({
+      scope: "Firebase nastavení",
+      message: "Není nastaven FIREBASE_SERVICE_ACCOUNT – používají se záložní příjemci FALLBACK_MAIL_TO."
+    });
+    return null;
+  }
+
+  const sa = JSON.parse(FIREBASE_SERVICE_ACCOUNT);
+  const assertion = createServiceAccountJwt(sa);
+  const tokenRes = await fetch(sa.token_uri || "https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion
+    })
+  });
+  if (!tokenRes.ok) {
+    throw new Error(`OAuth token selhal (${tokenRes.status})`);
+  }
+  const { access_token: accessToken } = await tokenRes.json();
+  return { accessToken, projectId: sa.project_id };
+}
+
+async function loadNotificationConfig(firestoreAuth, errors, warnings) {
   const fallbackEmails = parseEmailList(FALLBACK_MAIL_TO);
   const config = {
     weeklyCheckEnabled: true,
@@ -98,33 +124,14 @@ async function loadNotificationConfig(errors, warnings) {
     recipients: fallbackEmails
   };
 
-  if (!FIREBASE_SERVICE_ACCOUNT) {
-    warnings.push({
-      scope: "Firebase nastavení",
-      message: "Není nastaven FIREBASE_SERVICE_ACCOUNT – používají se záložní příjemci FALLBACK_MAIL_TO."
-    });
+  if (!firestoreAuth) {
     return config;
   }
 
   try {
-    const sa = JSON.parse(FIREBASE_SERVICE_ACCOUNT);
-    const assertion = createServiceAccountJwt(sa);
-    const tokenRes = await fetch(sa.token_uri || "https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-        assertion
-      })
-    });
-    if (!tokenRes.ok) {
-      throw new Error(`OAuth token selhal (${tokenRes.status})`);
-    }
-    const { access_token: accessToken } = await tokenRes.json();
-
-    const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/databases/(default)/documents/admin/notifikace`;
+    const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firestoreAuth.projectId)}/databases/(default)/documents/admin/notifikace`;
     const docRes = await fetch(docUrl, {
-      headers: { Authorization: `Bearer ${accessToken}` }
+      headers: { Authorization: `Bearer ${firestoreAuth.accessToken}` }
     });
 
     if (docRes.status === 404) {
@@ -153,7 +160,7 @@ async function loadNotificationConfig(errors, warnings) {
     } else if (fallbackEmails.length > 0) {
       warnings.push({
         scope: "Firebase nastavení",
-        message: "Seznam příjemců týdenní kontroly v administraci (admin/notifikace) je prázdný – použit záložní FALLBACK_MAIL_TO."
+        message: "Seznam příjemců denní kontroly v administraci (admin/notifikace) je prázdný – použit záložní FALLBACK_MAIL_TO."
       });
     }
   } catch (err) {
@@ -164,6 +171,41 @@ async function loadNotificationConfig(errors, warnings) {
   }
 
   return config;
+}
+
+async function saveCheckStatus(firestoreAuth, { status, summary, errorsCount = 0, warningsCount = 0 }) {
+  if (!firestoreAuth) return;
+
+  const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firestoreAuth.projectId)}/databases/(default)/documents/admin/kontrola_webu`;
+  const body = {
+    fields: {
+      lastRunAt: { timestampValue: new Date().toISOString() },
+      lastStatus: { stringValue: String(status || "ok") },
+      lastSummary: { stringValue: String(summary || "") },
+      errorsCount: { integerValue: String(Number(errorsCount) || 0) },
+      warningsCount: { integerValue: String(Number(warningsCount) || 0) },
+      runUrl: { stringValue: GITHUB_RUN_URL },
+      siteUrl: { stringValue: SITE_URL },
+      triggerEvent: { stringValue: TRIGGER_EVENT }
+    }
+  };
+
+  try {
+    const res = await fetch(docUrl, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${firestoreAuth.accessToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Firestore REST PATCH vrátil HTTP ${res.status}: ${errText}`);
+    }
+  } catch (err) {
+    console.error("Nepodařilo se uložit stav kontroly do Firestore:", err.message || err);
+  }
 }
 
 function isThirdPartyUrl(urlString) {
@@ -666,68 +708,107 @@ async function main() {
 
   const errors = [];
   const warnings = [];
+  let firestoreAuth = null;
 
-  const config = await loadNotificationConfig(errors, warnings);
-  if (TRIGGER_EVENT === "schedule" && !config.weeklyCheckEnabled) {
-    console.log("Týdenní kontrola webu je v administraci pozastavena (weeklyCheckEnabled = false). Ukončuji bez testu.");
-    return;
-  }
-
-  console.log(`Spouštím kontrolu webu: ${SITE_URL}`);
-  const techResults = await checkTechnicalFiles(errors);
-
-  const matrixResults = [];
-  const browser = await chromium.launch({ headless: true });
   try {
-    for (const pageDef of PAGES) {
-      for (const viewport of VIEWPORTS) {
-        console.log(`Kontroluji: ${pageDef.name} [${viewport.label}]`);
-        const res = await checkSinglePageViewport(browser, pageDef, viewport, errors, warnings);
-        matrixResults.push(res);
-      }
-    }
-  } finally {
-    await browser.close();
-  }
-
-  const subject = errors.length > 0
-    ? `❌ Oddíl ROJ – CHYBA při kontrole webu (${errors.length})`
-    : warnings.length > 0
-      ? `⚠️ Oddíl ROJ – týdenní kontrola s varováními (${warnings.length})`
-      : "✅ Oddíl ROJ – týdenní kontrola OK";
-
-  console.log("\n=== VÝSLEDEK KONTROLY ===");
-  console.log(subject);
-  if (errors.length) console.log("Chyby:", errors);
-  if (warnings.length) console.log("Varování:", warnings);
-
-  const shouldSendEmail =
-    TRIGGER_EVENT !== "schedule" ||
-    config.weeklyCheckMode === "always" ||
-    errors.length > 0 ||
-    warnings.length > 0;
-
-  if (shouldSendEmail) {
-    const attachments = errors.length > 0 || warnings.length > 0
-      ? await buildAttachments(errors, warnings)
-      : [];
-    const html = buildEmailHtml({ subject, startedAt, techResults, matrixResults, errors, warnings });
     try {
-      await sendResendEmail({
-        recipients: config.recipients,
-        subject,
-        html,
-        attachments
+      firestoreAuth = await getFirestoreAuth(errors, warnings);
+    } catch (err) {
+      errors.push({
+        scope: "Firebase nastavení",
+        message: `Nepodařilo se načíst příjemce z Firestore (admin/notifikace): ${err.message}. Zpráva odeslána na záložní FALLBACK_MAIL_TO.`
       });
-    } catch (mailErr) {
-      console.error("Odeslání reportu selhalo:", mailErr.message);
-      errors.push({ scope: "E-mail", message: mailErr.message });
     }
-  } else {
-    console.log("Režim e-mailů je nastaven na 'Jen při chybě nebo varování' a vše je OK – e-mail neodeslán.");
-  }
 
-  if (errors.length > 0) {
+    const config = await loadNotificationConfig(firestoreAuth, errors, warnings);
+    if (TRIGGER_EVENT === "schedule" && !config.weeklyCheckEnabled) {
+      console.log("Denní kontrola webu je v administraci pozastavena (weeklyCheckEnabled = false). Ukončuji bez testu.");
+      await saveCheckStatus(firestoreAuth, {
+        status: "paused",
+        summary: "Kontrola je v administraci pozastavena"
+      });
+      return;
+    }
+
+    console.log(`Spouštím kontrolu webu: ${SITE_URL}`);
+    const techResults = await checkTechnicalFiles(errors);
+
+    const matrixResults = [];
+    const browser = await chromium.launch({ headless: true });
+    try {
+      for (const pageDef of PAGES) {
+        for (const viewport of VIEWPORTS) {
+          console.log(`Kontroluji: ${pageDef.name} [${viewport.label}]`);
+          const res = await checkSinglePageViewport(browser, pageDef, viewport, errors, warnings);
+          matrixResults.push(res);
+        }
+      }
+    } finally {
+      await browser.close();
+    }
+
+    const subject = errors.length > 0
+      ? `❌ Oddíl ROJ – CHYBA při kontrole webu (${errors.length})`
+      : warnings.length > 0
+        ? `⚠️ Oddíl ROJ – denní kontrola s varováními (${warnings.length})`
+        : "✅ Oddíl ROJ – denní kontrola OK";
+
+    console.log("\n=== VÝSLEDEK KONTROLY ===");
+    console.log(subject);
+    if (errors.length) console.log("Chyby:", errors);
+    if (warnings.length) console.log("Varování:", warnings);
+
+    const shouldSendEmail =
+      TRIGGER_EVENT !== "schedule" ||
+      config.weeklyCheckMode === "always" ||
+      errors.length > 0 ||
+      warnings.length > 0;
+
+    if (shouldSendEmail) {
+      const attachments = errors.length > 0 || warnings.length > 0
+        ? await buildAttachments(errors, warnings)
+        : [];
+      const html = buildEmailHtml({ subject, startedAt, techResults, matrixResults, errors, warnings });
+      try {
+        await sendResendEmail({
+          recipients: config.recipients,
+          subject,
+          html,
+          attachments
+        });
+      } catch (mailErr) {
+        console.error("Odeslání reportu selhalo:", mailErr.message);
+        errors.push({ scope: "E-mail", message: mailErr.message });
+      }
+    } else {
+      console.log("Režim e-mailů je nastaven na 'Jen při chybě nebo varování' a vše je OK – e-mail neodeslán.");
+    }
+
+    const finalStatus = errors.length > 0 ? "error" : warnings.length > 0 ? "warning" : "ok";
+    const finalSummary = errors.length > 0
+      ? `Chyby (${errors.length})${warnings.length > 0 ? `, varování (${warnings.length})` : ""}`
+      : warnings.length > 0
+        ? `Varování (${warnings.length}), bez kritických chyb`
+        : "Vše OK (desktop i mobil)";
+
+    await saveCheckStatus(firestoreAuth, {
+      status: finalStatus,
+      summary: finalSummary,
+      errorsCount: errors.length,
+      warningsCount: warnings.length
+    });
+
+    if (errors.length > 0) {
+      process.exitCode = 1;
+    }
+  } catch (err) {
+    console.error("Fatální chyba kontroly webu:", err);
+    await saveCheckStatus(firestoreAuth, {
+      status: "error",
+      summary: `Fatální chyba: ${String(err?.message || err).slice(0, 180)}`,
+      errorsCount: Math.max(1, errors.length),
+      warningsCount: warnings.length
+    });
     process.exitCode = 1;
   }
 }

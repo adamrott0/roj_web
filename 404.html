@@ -8,8 +8,11 @@
   <script>
     (function() {
       var isGh = location.hostname.endsWith('github.io');
-      var base = isGh ? '/' + location.pathname.split('/')[1] + '/' : '/';
-      document.write('<base href="' + base + '">');
+      var seg = location.pathname.split('/')[1] || '';
+      var base = isGh && seg ? '/' + encodeURIComponent(seg) + '/' : '/';
+      var el = document.createElement('base');
+      el.href = base;
+      document.head.appendChild(el);
     })();
   </script>
   <meta name="theme-color" content="#f5f4ee">

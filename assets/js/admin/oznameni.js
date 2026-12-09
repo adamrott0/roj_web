@@ -2,7 +2,7 @@ import { db } from "../firebase-config.js";
 import {
   doc, getDoc, setDoc, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { escapeHtml, formatTimestamp } from "../utils.js";
+import { escapeHtml, formatTimestamp, isValidEmail } from "../utils.js";
 import { state, isCurrentUserSuperadmin, getAdminDisplayFullName } from "./stav.js";
 import { logAction } from "./historie.js";
 
@@ -11,8 +11,8 @@ import { logAction } from "./historie.js";
  */
 
 const NOTIFICATIONS_DOC_REF = doc(db, "admin", "notifikace");
+const WEB_CHECK_STATUS_REF = doc(db, "admin", "kontrola_webu");
 const FLYER_WATCHDOG_REF = doc(db, "admin", "hlidac_listecku");
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const DEFAULT_CONFIG = {
   weeklyCheckEnabled: true,
@@ -37,6 +37,7 @@ let notifyChangedCallback = null;
 let statusEl = null;
 let metaEl = null;
 let suggestionsEl = null;
+let weeklyLastRunEl = null;
 let flyerLastRunEl = null;
 let readonlyNoticeEl = null;
 
@@ -59,7 +60,7 @@ function normalizeEmailList(list) {
   const unique = new Set();
   for (const raw of list) {
     const email = String(raw || "").trim().toLowerCase();
-    if (EMAIL_RE.test(email)) unique.add(email);
+    if (isValidEmail(email)) unique.add(email);
   }
   return Array.from(unique);
 }
@@ -197,7 +198,7 @@ export function refreshNotificationSuggestions() {
   const emails = new Set();
   state.cachedAdmins.forEach((adm) => {
     const email = String(adm.email || adm.id || "").trim().toLowerCase();
-    if (EMAIL_RE.test(email)) emails.add(email);
+    if (isValidEmail(email)) emails.add(email);
   });
 
   const sorted = Array.from(emails).sort((a, b) => a.localeCompare(b, "cs"));
@@ -206,6 +207,38 @@ export function refreshNotificationSuggestions() {
     opt.value = email;
     return opt;
   }));
+}
+
+function renderWebCheckLastRun(statusData) {
+  if (!weeklyLastRunEl) return;
+  if (statusData && statusData.lastRunAt) {
+    const when = formatTimestamp(statusData.lastRunAt);
+    const fallbackSummary = statusData.lastStatus === "error"
+      ? "Chyba"
+      : statusData.lastStatus === "warning"
+        ? "Varování"
+        : "OK";
+    const summary = statusData.lastSummary || fallbackSummary;
+    const nodes = [
+      document.createTextNode(`Poslední automatická kontrola: ${when} · ${summary}`)
+    ];
+    if (typeof statusData.runUrl === "string" && statusData.runUrl.startsWith("https://github.com/")) {
+      const link = document.createElement("a");
+      link.href = statusData.runUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Detail běhu ↗";
+      nodes.push(document.createTextNode(" · "), link);
+    }
+    weeklyLastRunEl.replaceChildren(...nodes);
+    weeklyLastRunEl.classList.toggle("is-error", statusData.lastStatus === "error");
+    weeklyLastRunEl.classList.toggle("is-warning", statusData.lastStatus === "warning");
+    weeklyLastRunEl.hidden = false;
+  } else {
+    weeklyLastRunEl.textContent = "Automatická kontrola zatím neproběhla (čeká na první ranní běh kolem 5:00).";
+    weeklyLastRunEl.classList.remove("is-error", "is-warning");
+    weeklyLastRunEl.hidden = false;
+  }
 }
 
 function renderLastRunStatus(watchdogData) {
@@ -229,8 +262,9 @@ export async function loadNotifications() {
   if (!isLoaded) showStatus("Načítám nastavení…");
 
   try {
-    const [notifSnap, watchdogSnap] = await Promise.all([
+    const [notifSnap, webCheckSnap, watchdogSnap] = await Promise.all([
       getDoc(NOTIFICATIONS_DOC_REF),
+      getDoc(WEB_CHECK_STATUS_REF).catch(() => null),
       getDoc(FLYER_WATCHDOG_REF).catch(() => null)
     ]);
     currentConfig = notifSnap.exists() ? normalizeConfig(notifSnap.data()) : { ...DEFAULT_CONFIG };
@@ -238,6 +272,7 @@ export async function loadNotifications() {
     isLoaded = true;
     refreshNotificationSuggestions();
     renderNotifications();
+    renderWebCheckLastRun(webCheckSnap && webCheckSnap.exists() ? webCheckSnap.data() : null);
     renderLastRunStatus(watchdogSnap && watchdogSnap.exists() ? watchdogSnap.data() : null);
     notifyChangedCallback?.();
     if (statusEl.textContent === "Načítám nastavení…") statusEl.textContent = "";
@@ -290,7 +325,7 @@ async function saveNotifications(patch, targetName, changes) {
 function handleAddEmail(listKey, inputEl) {
   if (!isCurrentUserSuperadmin() || !inputEl) return;
   const email = inputEl.value.trim().toLowerCase();
-  if (!EMAIL_RE.test(email)) {
+  if (!isValidEmail(email)) {
     inputEl.setCustomValidity("Zadej platnou e-mailovou adresu.");
     inputEl.reportValidity();
     return;
@@ -299,7 +334,7 @@ function handleAddEmail(listKey, inputEl) {
 
   const isWeekly = listKey === "weekly";
   const field = isWeekly ? "weeklyCheckEmails" : "missingFlyerEmails";
-  const targetName = isWeekly ? "Týdenní kontrola webu" : "Hlídač chybějících lístečků";
+  const targetName = isWeekly ? "Denní kontrola webu" : "Hlídač chybějících lístečků";
   const existing = currentConfig[field];
 
   if (existing.includes(email)) {
@@ -320,7 +355,7 @@ function handleRemoveEmail(listKey, email) {
   if (!isCurrentUserSuperadmin()) return;
   const isWeekly = listKey === "weekly";
   const field = isWeekly ? "weeklyCheckEmails" : "missingFlyerEmails";
-  const targetName = isWeekly ? "Týdenní kontrola webu" : "Hlídač chybějících lístečků";
+  const targetName = isWeekly ? "Denní kontrola webu" : "Hlídač chybějících lístečků";
   const nextList = currentConfig[field].filter((item) => item !== email);
   if (nextList.length === currentConfig[field].length) return;
 
@@ -378,6 +413,7 @@ export function initNotifications({ onNotificationsChanged } = {}) {
   statusEl = document.getElementById("notifications-status");
   metaEl = document.getElementById("notifications-meta");
   suggestionsEl = document.getElementById("admin-email-suggestions");
+  weeklyLastRunEl = document.getElementById("notif-weekly-last-run");
   flyerLastRunEl = document.getElementById("notif-flyer-last-run");
   readonlyNoticeEl = document.getElementById("notifications-readonly-notice");
 
@@ -400,7 +436,7 @@ export function initNotifications({ onNotificationsChanged } = {}) {
     if (enabled === currentConfig.weeklyCheckEnabled) return;
     saveNotifications(
       { weeklyCheckEnabled: enabled },
-      "Týdenní kontrola webu",
+      "Denní kontrola webu",
       [`Stav: ${currentConfig.weeklyCheckEnabled ? "Zapnuto" : "Pozastaveno"} → ${enabled ? "Zapnuto" : "Pozastaveno"}`]
     );
   });
@@ -410,7 +446,7 @@ export function initNotifications({ onNotificationsChanged } = {}) {
     if (mode === currentConfig.weeklyCheckMode) return;
     saveNotifications(
       { weeklyCheckMode: mode },
-      "Týdenní kontrola webu",
+      "Denní kontrola webu",
       [`Režim e-mailů: ${WEEKLY_MODE_LABELS[currentConfig.weeklyCheckMode]} → ${WEEKLY_MODE_LABELS[mode]}`]
     );
   });

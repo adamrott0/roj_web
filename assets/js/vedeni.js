@@ -2,14 +2,8 @@ import { db, getCollectionName } from "./firebase-config.js";
 import {
   collection, getDocs, query, orderBy
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { createElement } from "./utils.js";
 import "./lightbox.js";
-
-function createElement(tag, className, text) {
-  const element = document.createElement(tag);
-  if (className) element.className = className;
-  if (text !== undefined) element.textContent = text;
-  return element;
-}
 
 function createLeaderCard(person) {
   const card = createElement("article", "leader-card");

@@ -6,7 +6,7 @@
  * - Jednotný SVG křížek a stylování zavíracích tlačítek napříč celým projektem
  */
 
-export const CLOSE_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
+const CLOSE_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
 
 let openModalsCount = 0;
 let savedScrollY = 0;
@@ -146,7 +146,7 @@ function clampPosition() {
   ty = Math.max(-maxTy, Math.min(maxTy, ty));
 }
 
-export function resetZoom(smooth = false) {
+function resetZoom(smooth = false) {
   scale = 1;
   tx = 0;
   ty = 0;
@@ -350,7 +350,7 @@ export function openLightbox({ src, alt = "Náhled" }) {
   openModal(modal);
 }
 
-export function closeLightbox() {
+function closeLightbox() {
   if (!lightboxModalEl || lightboxModalEl.hidden) return;
   resetZoom(false);
   closeModal(lightboxModalEl);

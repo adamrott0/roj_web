@@ -30,6 +30,7 @@ rules_version = '2';
 // Kolekce: admin
 //   - konfigurace oznámení (admin/notifikace): čtení pro isAdmin, zápis pouze pro isSuperadmin
 //   - stav hlídače lístečků (admin/hlidac_listecku): čtení pro isAdmin, klientský zápis zakázán (pouze Cloud Functions)
+//   - stav denní kontroly webu (admin/kontrola_webu): čtení pro isAdmin, klientský zápis zakázán (zapisuje pouze GitHub Actions přes Service Account)
 //   - ověřovací brána (admin/access) a ostatní dokumenty: čtení pro isAdmin, zápis pouze pro isSuperadmin
 // ===============================================================
 
@@ -177,9 +178,14 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /admin/kontrola_webu {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     match /admin/{docId} {
       allow read: if isAdmin();
-      allow write: if isSuperadmin() && docId != 'hlidac_listecku';
+      allow write: if isSuperadmin() && docId != 'hlidac_listecku' && docId != 'kontrola_webu';
     }
 
     // Audit logy (produkční i testovací) – čtení a zápis pro všechny správce, úprava a mazání pouze pro Hlavního správce

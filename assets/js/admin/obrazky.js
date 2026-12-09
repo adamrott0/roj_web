@@ -9,9 +9,11 @@ import {
 
 const storage = getStorage(app);
 
+const ALLOWED_IMAGE_MIME = /^image\/(jpeg|png|webp|gif|avif)$/;
+
 function loadImageFile(file) {
-  if (!file.type.startsWith("image/")) {
-    return Promise.reject(new Error("Vybraný soubor není platný obrázek (povolené jsou pouze JPG, PNG, WebP)."));
+  if (!ALLOWED_IMAGE_MIME.test(file.type)) {
+    return Promise.reject(new Error("Vybraný soubor není podporovaný obrázek (povolené jsou JPG, PNG, WebP, GIF, AVIF)."));
   }
   if (file.size > 20 * 1024 * 1024) {
     return Promise.reject(new Error("Vybraný obrázek je příliš velký (maximum je 20 MB)."));

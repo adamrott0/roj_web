@@ -1,9 +1,9 @@
-name: Týdenní kontrola webu
+name: Denní kontrola webu
 
 on:
   schedule:
-    # Každé pondělí v 03:00 UTC (05:00 letního / 04:00 zimního času)
-    - cron: "0 3 * * 1"
+    # Každý den v 03:00 UTC (05:00 letního / 04:00 zimního času)
+    - cron: "0 3 * * *"
   workflow_dispatch:
     inputs:
       site_url:
@@ -42,11 +42,11 @@ jobs:
           GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/kontrola-webu.mjs
 
-      - name: Uložení screenshotů (30 dní)
+      - name: Uložení screenshotů (7 dní)
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: screenshoty-kontroly-${{ github.run_number }}
           path: artifacts/screenshots
-          retention-days: 30
+          retention-days: 7
           if-no-files-found: ignore

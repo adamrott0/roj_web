@@ -348,8 +348,12 @@ export function initNightMode() {
     });
   }
 
+  function isMobileMenuObscuringFire() {
+    return document.body.classList.contains("menu-open") || document.body.classList.contains("menu-closing");
+  }
+
   function triggerFirePokeBurst(clickX, clickY) {
-    if (!active || !isGallery || fadeTarget === 0) return;
+    if (!active || !isGallery || fadeTarget === 0 || isMobileMenuObscuringFire()) return;
     const firePos = getBonfireViewportPos(heroEl, heroImg, viewW, viewH);
     if (!firePos.visible) return;
 
@@ -693,36 +697,46 @@ export function initNightMode() {
     beamY += (targetY - beamY) * follow;
 
     const beamR = clamp(Math.min(viewW, viewH) * 0.24, 130, 210);
-    const firePos = isGallery ? getBonfireViewportPos(heroEl, heroImg, viewW, viewH) : { visible: false, x: 0, y: 0 };
+    const menuObscuresFire = isGallery && isMobileMenuObscuringFire();
+    const firePos = isGallery && !menuObscuresFire
+      ? getBonfireViewportPos(heroEl, heroImg, viewW, viewH)
+      : { visible: false, x: 0, y: 0 };
 
     if (isGallery) {
-      // Rychlé náhodné problikávání klidového ohně
-      idleFlickerTimer -= dt * 1000;
-      if (idleFlickerTimer <= 0) {
-        idleFlickerTimer = 45 + Math.random() * 85;
-        idleFlickerTarget = Math.random() < 0.22 ? 0.82 + Math.random() * 0.18 : 0.15 + Math.random() * 0.55;
-      }
-      idleFlicker += (idleFlickerTarget - idleFlicker) * Math.min(1, dt * 18);
-
-      // Rozsvěcení ohně baterkou a plynulé pohasnutí po odjetí
-      const isLit = firePos.visible && Math.hypot(beamX - firePos.x, beamY - firePos.y) < beamR * 0.72;
-      if (isLit) {
-        if (fireHeat < 0.08) morseClock = 0;
-        fireHeat = Math.min(1, fireHeat + dt * 2.4);
+      if (menuObscuresFire) {
+        sparks.length = 0;
+        burstRemaining = 0;
+        fireHeat = 0;
+        morseSmooth = 0;
       } else {
-        fireHeat = Math.max(0, fireHeat - dt * 0.65);
-      }
+        // Rychlé náhodné problikávání klidového ohně
+        idleFlickerTimer -= dt * 1000;
+        if (idleFlickerTimer <= 0) {
+          idleFlickerTimer = 45 + Math.random() * 85;
+          idleFlickerTarget = Math.random() < 0.22 ? 0.82 + Math.random() * 0.18 : 0.15 + Math.random() * 0.55;
+        }
+        idleFlicker += (idleFlickerTarget - idleFlicker) * Math.min(1, dt * 18);
 
-      if (fireHeat > 0.01) {
-        morseClock += dt;
-        const morseTarget = getMorseState(morseClock);
-        const rate = morseTarget > morseSmooth ? 18 : 10;
-        morseSmooth += (morseTarget - morseSmooth) * Math.min(1, dt * rate);
-      } else {
-        morseSmooth = Math.max(0, morseSmooth - dt * 8);
-      }
+        // Rozsvěcení ohně baterkou a plynulé pohasnutí po odjetí
+        const isLit = firePos.visible && Math.hypot(beamX - firePos.x, beamY - firePos.y) < beamR * 0.72;
+        if (isLit) {
+          if (fireHeat < 0.08) morseClock = 0;
+          fireHeat = Math.min(1, fireHeat + dt * 2.4);
+        } else {
+          fireHeat = Math.max(0, fireHeat - dt * 0.65);
+        }
 
-      updateSparks(dt, firePos);
+        if (fireHeat > 0.01) {
+          morseClock += dt;
+          const morseTarget = getMorseState(morseClock);
+          const rate = morseTarget > morseSmooth ? 18 : 10;
+          morseSmooth += (morseTarget - morseSmooth) * Math.min(1, dt * rate);
+        } else {
+          morseSmooth = Math.max(0, morseSmooth - dt * 8);
+        }
+
+        updateSparks(dt, firePos);
+      }
     }
 
     renderCanvasScene(beamR, firePos);
