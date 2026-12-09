@@ -76,6 +76,7 @@ function normalizeConfig(data = {}) {
 
   return {
     missingFlyerEnabled: data.missingFlyerEnabled !== false,
+    missingFlyerMode: data.missingFlyerMode === "always" ? "always" : "issues_only",
     missingFlyerDaysBefore: daysBefore,
     missingFlyerUrgentDays: urgentDays,
     missingFlyerEmails: parseEmailList(data.missingFlyerEmails)
@@ -103,14 +104,30 @@ function renderEventRowsHtml(items, badgeBg, badgeText) {
   }).join("");
 }
 
+function formatEventCountCs(count) {
+  return `${count} ${count === 1 ? "akce" : count <= 4 ? "akce" : "akcí"}`;
+}
+
 function buildReminderEmail({ todayIso, config, urgentNew, warningNew, alreadyNotified }) {
   const isUrgent = urgentNew.length > 0;
   const newCount = urgentNew.length + warningNew.length;
-  const subject = isUrgent
-    ? `🚨 Oddíl ROJ – URGENTNĚ chybí lísteček (${newCount} ${newCount === 1 ? "akce" : newCount <= 4 ? "akce" : "akcí"})`
-    : `⚠️ Oddíl ROJ – chybí lísteček u blížící se akce (${newCount})`;
+  const hasAnyMissing = newCount > 0 || alreadyNotified.length > 0;
 
-  const headerBg = isUrgent ? "#a3362f" : "#b86b15";
+  let subject;
+  let headerBg;
+  if (isUrgent) {
+    subject = `🚨 Oddíl ROJ – URGENTNĚ chybí lísteček (${formatEventCountCs(newCount)})`;
+    headerBg = "#a3362f";
+  } else if (newCount > 0) {
+    subject = `⚠️ Oddíl ROJ – chybí lísteček u blížící se akce (${newCount})`;
+    headerBg = "#b86b15";
+  } else if (alreadyNotified.length > 0) {
+    subject = `⚠️ Oddíl ROJ – stále chybí lísteček (${formatEventCountCs(alreadyNotified.length)})`;
+    headerBg = "#b86b15";
+  } else {
+    subject = "✅ Oddíl ROJ – hlídač lístečků OK";
+    headerBg = "#2d5a3c";
+  }
 
   const urgentSection = urgentNew.length > 0
     ? `
@@ -136,15 +153,29 @@ function buildReminderEmail({ todayIso, config, urgentNew, warningNew, alreadyNo
 
   const existingSection = alreadyNotified.length > 0
     ? `
-      <hr style="border:0;border-top:1px solid #d7d4c8;margin:20px 0 14px;">
-      <h3 style="color:#5c6860;margin:0 0 8px;font-size:14px;">
-        Ostatní blížící se akce stále bez lístečku (o těch už bylo dříve upozorněno)
+      ${newCount > 0 ? '<hr style="border:0;border-top:1px solid #d7d4c8;margin:20px 0 14px;">' : ""}
+      <h3 style="color:${newCount > 0 ? "#5c6860" : "#9a550c"};margin:${newCount > 0 ? "0" : "18px"} 0 8px;font-size:${newCount > 0 ? "14px" : "15px"};">
+        ${newCount > 0
+          ? "Ostatní blížící se akce stále bez lístečku (o těch už bylo dříve upozorněno)"
+          : "Blížící se akce stále bez lístečku (o těch už bylo dříve upozorněno)"}
       </h3>
       <ul style="margin:0;padding:0;">
-        ${renderEventRowsHtml(alreadyNotified, "#ecebe4", "#49544d")}
+        ${renderEventRowsHtml(alreadyNotified, newCount > 0 ? "#ecebe4" : "#fef3c7", newCount > 0 ? "#49544d" : "#92400e")}
       </ul>
     `
     : "";
+
+  const allOkSection = !hasAnyMissing
+    ? `
+      <p style="margin:18px 0 6px;font-size:14px;color:#1b2620;">
+        Všechny blížící se akce (do ${config.missingFlyerDaysBefore} ${config.missingFlyerDaysBefore === 1 ? "dne" : "dní"} předem) mají nahraný lísteček – není potřeba nic doplňovat.
+      </p>
+    `
+    : "";
+
+  const ctaLabel = hasAnyMissing
+    ? "Otevřít administraci a doplnit lísteček →"
+    : "Otevřít administraci →";
 
   const html = `
     <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1b2620;max-width:640px;line-height:1.5;background:#f5f4ee;padding:18px;border-radius:10px;">
@@ -156,10 +187,11 @@ function buildReminderEmail({ todayIso, config, urgentNew, warningNew, alreadyNo
       ${urgentSection}
       ${warningSection}
       ${existingSection}
+      ${allOkSection}
 
       <p style="margin:20px 0 12px;">
         <a href="${ADMIN_URL}" style="display:inline-block;background:#1c3528;color:#ffffff;text-decoration:none;padding:9px 16px;border-radius:6px;font-weight:600;font-size:14px;">
-          Otevřít administraci a doplnit lísteček →
+          ${ctaLabel}
         </a>
       </p>
       <p style="margin:0;font-size:12px;color:#5c6860;">
@@ -232,9 +264,12 @@ export async function runMissingFlyerCheck({
     }
   }
 
-  if (urgentNew.length === 0 && warningNew.length === 0) {
+  const hasNewAlerts = urgentNew.length > 0 || warningNew.length > 0;
+  const shouldSendEmail = hasNewAlerts || config.missingFlyerMode === "always";
+
+  if (!shouldSendEmail) {
     const summary = alreadyNotified.length > 0
-      ? `Vše již nahlášeno (${alreadyNotified.length} ${alreadyNotified.length === 1 ? "akce" : alreadyNotified.length <= 4 ? "akce" : "akcí"} stále bez lístečku)`
+      ? `Vše již nahlášeno (${formatEventCountCs(alreadyNotified.length)} stále bez lístečku)`
       : "Všechny blížící se akce mají lísteček";
 
     await stateRef.set({
@@ -245,7 +280,7 @@ export async function runMissingFlyerCheck({
       lastSummary: summary,
       lastError: ""
     });
-    return { status: "ok", todayIso, alreadyNotifiedCount: alreadyNotified.length };
+    return { status: "ok", emailSent: false, todayIso, alreadyNotifiedCount: alreadyNotified.length };
   }
 
   const fallbackEmails = parseEmailList(fallbackMailTo);
@@ -297,18 +332,25 @@ export async function runMissingFlyerCheck({
       };
     }
 
-    const summary = `Odeslán e-mail (${urgentNew.length} urgentních, ${warningNew.length} nových)`;
+    const lastStatus = hasNewAlerts || alreadyNotified.length > 0 ? "sent" : "ok";
+    const summary = hasNewAlerts
+      ? `Odeslán e-mail (${urgentNew.length} urgentních, ${warningNew.length} nových)`
+      : alreadyNotified.length > 0
+        ? `Odeslán denní přehled (${formatEventCountCs(alreadyNotified.length)} stále bez lístečku)`
+        : "Odeslán denní přehled (všechny blížící se akce mají lísteček)";
+
     await stateRef.set({
       sent: nextSent,
       lastRunAt: serverTimestamp(),
       lastRunDate: todayIso,
-      lastStatus: "sent",
+      lastStatus,
       lastSummary: summary,
       lastError: ""
     });
 
     return {
-      status: "sent",
+      status: lastStatus,
+      emailSent: true,
       todayIso,
       urgentCount: urgentNew.length,
       warningCount: warningNew.length,

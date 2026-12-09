@@ -169,8 +169,28 @@ export function initNightMode() {
   let trigger = null;
 
   const isGallery = document.body.dataset.page === "gallery";
+  const is404 = document.body.dataset.page === "404";
   const heroEl = isGallery ? document.querySelector(".hero") : null;
   const heroImg = heroEl ? heroEl.querySelector("img") : null;
+
+  let night404Scene = null;
+  let night404Loading = false;
+
+  function ensure404Scene() {
+    if (!is404 || night404Scene || night404Loading) return;
+    night404Loading = true;
+    import("./nocni-404.js")
+      .then((mod) => {
+        night404Loading = false;
+        if (!active && fadeTarget === 0) return;
+        night404Scene = mod.createNight404Scene?.() || null;
+        night404Scene?.resize();
+      })
+      .catch((err) => {
+        night404Loading = false;
+        console.error("Nepodařilo se načíst noční 404 scénu:", err);
+      });
+  }
 
   let active = false;
   let clicks = 0;
@@ -233,6 +253,7 @@ export function initNightMode() {
   function resizeCanvas() {
     viewW = window.innerWidth;
     viewH = window.innerHeight;
+    if (is404) night404Scene?.resize();
     if (!canvas || !ctx) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.max(1, Math.floor(viewW * dpr));
@@ -646,7 +667,88 @@ export function initNightMode() {
     }
   }
 
-  function renderCanvasScene(beamR, firePos) {
+  function render404FireCutout(state404) {
+    if (!state404 || !state404.visible) return null;
+
+    const fastFlicker =
+      0.075 * Math.sin(timeSec * 7.8) +
+      0.055 * Math.sin(timeSec * 14.3 + 0.9) +
+      0.035 * Math.sin(timeSec * 23.1);
+    const liveEnergy = clamp(
+      state404.lightIntensity + fastFlicker + (state404.avgHeat - 0.55) * 0.32,
+      0.62,
+      1.42
+    );
+
+    const sceneW = state404.sceneW || viewW;
+    const sceneH = state404.sceneH || viewH;
+
+    // 1. Rovnoměrné lehké noční šero přes CELÝ obdélník obrázku vč. všech 4 rohů
+    //    (jemný fade-out na samotných okrajích obrázku dělá CSS mask-image)
+    ctx.fillStyle = `rgba(0, 0, 0, ${0.72 * fadeAlpha})`;
+    ctx.fillRect(state404.sceneLeft, state404.sceneTop, sceneW, sceneH);
+
+    // Jemný kužel přímo kolem srpku měsíce a hvězd vpravo nahoře
+    const moonR = sceneW * 0.24;
+    drawRadialHole(ctx, state404.moonX, state404.moonY, moonR, [
+      [0, 0.88 * fadeAlpha],
+      [0.52, 0.42 * fadeAlpha],
+      [1, 0]
+    ]);
+
+    // 2. Výrazné, ale užší světlo od ohně — zůstává bezpečně uvnitř levého i pravého okraje obrázku
+    const fireRadius = sceneW * (0.21 + 0.10 * liveEnergy);
+    const fireMidAlpha = clamp(0.68 + 0.18 * liveEnergy, 0.68, 0.92) * fadeAlpha;
+    drawRadialHole(ctx, state404.x, state404.y, fireRadius, [
+      [0, 0.99 * fadeAlpha],
+      [0.36, fireMidAlpha],
+      [0.7, fireMidAlpha * 0.44],
+      [1, 0]
+    ]);
+
+    return {
+      x: state404.x,
+      y: state404.y,
+      moonX: state404.moonX,
+      moonY: state404.moonY,
+      fireRadius,
+      moonR,
+      liveEnergy
+    };
+  }
+
+  function render404WarmTint(glow404) {
+    if (!glow404) return;
+
+    // Chladný, velmi jemný měsíční svit kolem srpku měsíce
+    const gMoon = ctx.createRadialGradient(
+      glow404.moonX, glow404.moonY, 2,
+      glow404.moonX, glow404.moonY, glow404.moonR * 1.15
+    );
+    gMoon.addColorStop(0, `rgba(180, 210, 240, ${0.1 * fadeAlpha})`);
+    gMoon.addColorStop(0.55, `rgba(150, 185, 225, ${0.04 * fadeAlpha})`);
+    gMoon.addColorStop(1, "rgba(150, 185, 225, 0)");
+    ctx.fillStyle = gMoon;
+    ctx.beginPath();
+    ctx.arc(glow404.moonX, glow404.moonY, glow404.moonR * 1.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Výraznější, ale prostorově omezená teplá oranžová záře od ohně (nepřetéká za okraje obrázku)
+    const glowR = glow404.fireRadius * 0.96;
+    const warmA0 = Math.min(0.42, 0.18 + 0.15 * glow404.liveEnergy) * fadeAlpha;
+    const warmA1 = Math.min(0.22, 0.08 + 0.08 * glow404.liveEnergy) * fadeAlpha;
+    const gWarm = ctx.createRadialGradient(glow404.x, glow404.y, 4, glow404.x, glow404.y, glowR);
+    gWarm.addColorStop(0, `rgba(255, 152, 58, ${warmA0})`);
+    gWarm.addColorStop(0.36, `rgba(235, 110, 32, ${warmA1})`);
+    gWarm.addColorStop(0.75, `rgba(185, 72, 18, ${warmA1 * 0.28})`);
+    gWarm.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = gWarm;
+    ctx.beginPath();
+    ctx.arc(glow404.x, glow404.y, glowR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function renderCanvasScene(beamR, firePos, state404) {
     ctx.clearRect(0, 0, viewW, viewH);
 
     ctx.globalCompositeOperation = "source-over";
@@ -655,10 +757,12 @@ export function initNightMode() {
     ctx.globalCompositeOperation = "destination-out";
     renderFlashlightCutout(beamR);
     const fireR = isGallery ? renderBonfireCutout(firePos, beamR) : 0;
+    const glow404 = is404 ? render404FireCutout(state404) : null;
     if (sparks.length) renderSparksCutout();
 
     ctx.globalCompositeOperation = "source-over";
     renderWarmTintLayer(beamR, firePos, fireR);
+    if (glow404) render404WarmTint(glow404);
   }
 
   function frame(now) {
@@ -682,6 +786,7 @@ export function initNightMode() {
       burstRemaining = 0;
       fireHeat = 0;
       morseSmooth = 0;
+      night404Scene?.clear();
       canvas.remove();
       canvas = null;
       ctx = null;
@@ -739,7 +844,13 @@ export function initNightMode() {
       }
     }
 
-    renderCanvasScene(beamR, firePos);
+    let state404 = null;
+    if (is404 && night404Scene) {
+      night404Scene.update(now);
+      state404 = night404Scene.getLightingState(viewW, viewH);
+    }
+
+    renderCanvasScene(beamR, firePos, state404);
 
     rafId = requestAnimationFrame(frame);
   }
@@ -773,12 +884,17 @@ export function initNightMode() {
 
     exitBtn = createExitButton(deactivateNightMode);
     exitBtn.classList.remove("is-fading");
+    if (is404) {
+      ensure404Scene();
+      night404Scene?.resize();
+    }
     fadeTarget = 1;
     if (instant) {
       fadeAlpha = 1;
       const beamR = clamp(Math.min(viewW, viewH) * 0.24, 130, 210);
       const firePos = isGallery ? getBonfireViewportPos(heroEl, heroImg, viewW, viewH) : { visible: false, x: 0, y: 0 };
-      renderCanvasScene(beamR, firePos);
+      const state404 = is404 && night404Scene ? night404Scene.getLightingState(viewW, viewH) : null;
+      renderCanvasScene(beamR, firePos, state404);
     }
     document.documentElement.classList.remove("night-mode-preload");
 
@@ -801,6 +917,7 @@ export function initNightMode() {
   }
 
   function bindFooterTrigger() {
+    if (is404) night404Scene?.resize();
     trigger = document.getElementById("footer-night-trigger");
     if (!trigger) return;
     syncTriggerState();

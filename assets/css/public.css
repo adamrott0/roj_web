@@ -237,16 +237,95 @@
 }
 
 /* ==========================================================================
-   Chybová stránka 404
+   Chybová stránka 404 + tajná noční ASCII scéna Vlčí jámy
    ========================================================================== */
+body[data-page="404"] {
+  transition: background .55s ease, color .55s ease;
+}
+body[data-page="404"].night-mode-active,
+html.night-mode-preload body[data-page="404"] {
+  background: #121311;
+}
+body[data-page="404"].night-mode-active .site-header,
+html.night-mode-preload body[data-page="404"] .site-header {
+  background: rgba(16, 18, 15, .92);
+  border-bottom-color: rgba(255, 255, 255, .08);
+}
+body[data-page="404"].night-mode-active .brand,
+html.night-mode-preload body[data-page="404"] .brand {
+  color: #f4f2ea;
+}
+body[data-page="404"].night-mode-active .site-navigation a,
+html.night-mode-preload body[data-page="404"] .site-navigation a {
+  color: #cfd5c9;
+}
+body[data-page="404"].night-mode-active .site-navigation a:hover,
+body[data-page="404"].night-mode-active .site-navigation a[aria-current="page"] {
+  color: #ffd89b;
+}
+body[data-page="404"].night-mode-active .menu-toggle {
+  color: #f4f2ea;
+  border-color: rgba(255, 255, 255, .2);
+}
+
 [data-page="404"] main {
+  position: relative;
+  width: 100%;
+  max-width: none;
+  min-height: calc(100dvh - var(--night-404-header-h, 4.1rem));
   display: flex;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 3rem 0;
+  padding: 2rem 1rem;
+  overflow: hidden;
+  transition: background .6s ease;
 }
+body[data-page="404"].night-mode-active main,
+html.night-mode-preload body[data-page="404"] main {
+  height: calc(100dvh - var(--night-404-header-h, 4.1rem));
+  padding: 0;
+  background: radial-gradient(ellipse at 50% 68%, #1a1813 0%, #121311 66%, #0c0d0b 100%);
+}
+
+.error-night-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .65s ease, visibility .65s ease;
+}
+body[data-page="404"].night-mode-active .error-night-stage,
+html.night-mode-preload body[data-page="404"] .error-night-stage {
+  opacity: 1;
+  visibility: visible;
+}
+.error-night-frame {
+  position: relative;
+  flex: 0 0 auto;
+  -webkit-mask-image:
+    linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, #000 5%, #000 96%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, #000 5%, #000 96%, transparent 100%);
+  mask-composite: intersect;
+}
+#night-404-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .error-page {
+  position: relative;
+  z-index: 2;
   width: 100%;
   max-width: 36rem;
   margin: 0 auto;
@@ -255,6 +334,17 @@
   border: 1px solid var(--line);
   border-radius: .6rem;
   box-shadow: 0 .5rem 1.75rem rgba(23, 35, 31, .06);
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  transition: opacity .55s ease, transform .55s ease, visibility .55s ease;
+}
+body[data-page="404"].night-mode-active .error-page,
+html.night-mode-preload body[data-page="404"] .error-page {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-10px);
+  pointer-events: none;
 }
 .error-page__code {
   margin: 0;
@@ -316,6 +406,15 @@
 }
 
 @media (max-width: 44rem) {
-  [data-page="404"] main { padding: 1.5rem 0 2.5rem; }
+  [data-page="404"] main { padding: 1.5rem 1rem 2.5rem; }
+  body[data-page="404"].night-mode-active main,
+  html.night-mode-preload body[data-page="404"] main { padding: 0; }
+  body[data-page="404"].night-mode-active .site-navigation {
+    background: rgba(16, 18, 15, .97);
+    border-bottom-color: rgba(255, 255, 255, .1);
+  }
+  body[data-page="404"].night-mode-active .site-navigation a {
+    border-bottom-color: rgba(255, 255, 255, .1);
+  }
   .error-page { padding: 1.65rem 1.1rem; }
 }

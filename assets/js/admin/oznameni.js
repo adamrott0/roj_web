@@ -19,6 +19,7 @@ const DEFAULT_CONFIG = {
   weeklyCheckMode: "always",
   weeklyCheckEmails: [],
   missingFlyerEnabled: true,
+  missingFlyerMode: "issues_only",
   missingFlyerDaysBefore: 10,
   missingFlyerUrgentDays: 3,
   missingFlyerEmails: []
@@ -27,6 +28,11 @@ const DEFAULT_CONFIG = {
 const WEEKLY_MODE_LABELS = {
   always: "Vždy",
   issues_only: "Jen při chybě nebo varování"
+};
+
+const FLYER_MODE_LABELS = {
+  issues_only: "Jen při chybějícím lístečku",
+  always: "Vždy po každém běhu"
 };
 
 let currentConfig = { ...DEFAULT_CONFIG };
@@ -48,6 +54,7 @@ let weeklyAddForm = null;
 let weeklyAddInput = null;
 
 let flyerEnabledInput = null;
+let flyerModeSelect = null;
 let flyerDaysInput = null;
 let flyerUrgentDaysInput = null;
 let flyerErrorEl = null;
@@ -80,6 +87,7 @@ function normalizeConfig(data = {}) {
     weeklyCheckMode: data.weeklyCheckMode === "issues_only" ? "issues_only" : "always",
     weeklyCheckEmails: normalizeEmailList(data.weeklyCheckEmails),
     missingFlyerEnabled: data.missingFlyerEnabled !== false,
+    missingFlyerMode: data.missingFlyerMode === "always" ? "always" : "issues_only",
     missingFlyerDaysBefore: daysBefore,
     missingFlyerUrgentDays: urgentDays > 0 && urgentDays >= daysBefore ? 0 : urgentDays,
     missingFlyerEmails: normalizeEmailList(data.missingFlyerEmails),
@@ -138,6 +146,7 @@ function syncPermissionsUI() {
   if (weeklyAddForm) weeklyAddForm.hidden = !canEdit;
 
   if (flyerEnabledInput) flyerEnabledInput.disabled = !canEdit;
+  if (flyerModeSelect) flyerModeSelect.disabled = !canEdit;
   if (flyerDaysInput) flyerDaysInput.disabled = !canEdit;
   if (flyerUrgentDaysInput) flyerUrgentDaysInput.disabled = !canEdit;
   if (flyerAddInput) flyerAddInput.disabled = !canEdit;
@@ -172,6 +181,7 @@ function renderNotifications() {
   );
 
   if (flyerEnabledInput) flyerEnabledInput.checked = currentConfig.missingFlyerEnabled;
+  if (flyerModeSelect) flyerModeSelect.value = currentConfig.missingFlyerMode;
   if (flyerDaysInput) flyerDaysInput.value = String(currentConfig.missingFlyerDaysBefore);
   if (flyerUrgentDaysInput) flyerUrgentDaysInput.value = String(currentConfig.missingFlyerUrgentDays);
   renderEmailChips(
@@ -294,6 +304,7 @@ async function saveNotifications(patch, targetName, changes) {
       weeklyCheckMode: nextConfig.weeklyCheckMode,
       weeklyCheckEmails: nextConfig.weeklyCheckEmails,
       missingFlyerEnabled: nextConfig.missingFlyerEnabled,
+      missingFlyerMode: nextConfig.missingFlyerMode,
       missingFlyerDaysBefore: nextConfig.missingFlyerDaysBefore,
       missingFlyerUrgentDays: nextConfig.missingFlyerUrgentDays,
       missingFlyerEmails: nextConfig.missingFlyerEmails,
@@ -424,6 +435,7 @@ export function initNotifications({ onNotificationsChanged } = {}) {
   weeklyAddInput = document.getElementById("notif-weekly-input");
 
   flyerEnabledInput = document.getElementById("notif-flyer-enabled");
+  flyerModeSelect = document.getElementById("notif-flyer-mode");
   flyerDaysInput = document.getElementById("notif-flyer-days");
   flyerUrgentDaysInput = document.getElementById("notif-flyer-urgent-days");
   flyerErrorEl = document.getElementById("notif-flyer-error");
@@ -464,6 +476,16 @@ export function initNotifications({ onNotificationsChanged } = {}) {
       { missingFlyerEnabled: enabled },
       "Hlídač chybějících lístečků",
       [`Stav: ${currentConfig.missingFlyerEnabled ? "Zapnuto" : "Pozastaveno"} → ${enabled ? "Zapnuto" : "Pozastaveno"}`]
+    );
+  });
+
+  flyerModeSelect?.addEventListener("change", () => {
+    const mode = flyerModeSelect.value === "always" ? "always" : "issues_only";
+    if (mode === currentConfig.missingFlyerMode) return;
+    saveNotifications(
+      { missingFlyerMode: mode },
+      "Hlídač chybějících lístečků",
+      [`Režim e-mailů: ${FLYER_MODE_LABELS[currentConfig.missingFlyerMode]} → ${FLYER_MODE_LABELS[mode]}`]
     );
   });
 
