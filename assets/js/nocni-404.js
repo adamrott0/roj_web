@@ -858,7 +858,7 @@ export function createNight404Scene() {
 
     const tSec = nowMs * 0.001;
     const fontSize = Math.max(6, cellH * 0.90);
-    ctx.font = fontSize.toFixed(2) + "px Consolas, 'Cascadia Mono', 'Liberation Mono', 'Courier New', monospace";
+    ctx.font = "600 " + fontSize.toFixed(2) + "px 'ROJ ASCII Mono', Consolas, 'Cascadia Mono', ui-monospace, 'SF Mono', 'Roboto Mono', monospace";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
@@ -1308,6 +1308,12 @@ export function createNight404Scene() {
   resize();
   warmUp();
   render(performance.now());
+
+  if (document.fonts && typeof document.fonts.load === "function") {
+    document.fonts.load('600 16px "ROJ ASCII Mono"').then(() => {
+      render(performance.now());
+    }).catch(() => {});
+  }
 
   return {
     resize,
