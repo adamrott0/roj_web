@@ -1,0 +1,1506 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Oddíl ROJ – Táborák (Lively Wallpaper)</title>
+  <style>
+    :root {
+      --bg-color: #040908;
+      --taskbar-pad: 56px;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: var(--bg-color);
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: default;
+    }
+    .wallpaper-stage {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding-bottom: var(--taskbar-pad);
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .wallpaper-frame {
+      position: relative;
+      flex: 0 0 auto;
+      -webkit-mask-image:
+        linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%),
+        linear-gradient(to bottom, transparent 0%, #000 5%, #000 96%, transparent 100%);
+      -webkit-mask-composite: source-in;
+      mask-image:
+        linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%),
+        linear-gradient(to bottom, transparent 0%, #000 5%, #000 96%, transparent 100%);
+      mask-composite: intersect;
+    }
+    #scene-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    #light-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="wallpaper-stage" id="wallpaper-stage" aria-hidden="true">
+    <div class="wallpaper-frame" id="wallpaper-frame">
+      <canvas id="scene-canvas"></canvas>
+    </div>
+  </div>
+  <canvas id="light-canvas" aria-hidden="true"></canvas>
+
+  <script>
+  (() => {
+    "use strict";
+
+    // =========================================================================
+    // KONFIGURACE ŽIVÉ TAPETY (snadná úprava vzhledu, FPS i baterky)
+    // =========================================================================
+    const CONFIG = {
+      targetFps: 18,            // Cílové FPS v klidu (bez pohybu myši)
+      fireFps: 18,              // Simulační a vykreslovací frekvence ohně a ASCII scény
+      backgroundColor: "#040908", // Jednotné tmavé pozadí po celém displeji
+      taskbarPaddingPx: 56,     // Rezerva dole pro hlavní panel Windows 11 (px)
+      scale: 1.0,               // Měřítko celé scény (např. 0.9 nebo 1.05)
+      fontSize: null,           // Volitelná pevná velikost písma v px (null = automaticky)
+      flashlightEnabled: true,  // Interaktivní baterka pod kurzorem myši (true / false)
+      flashlightRadius: 190,    // Poloměr světelného kužele baterky (v CSS px)
+      flashlightIdleMs: 2500    // Po jaké době nečinnosti myši baterka plynule zhasne (ms)
+    };
+
+    // =========================================================================
+    // DATA SCÉNY (táborák ve Vlčí jámě)
+    // =========================================================================
+    const COLS = 118;
+    const ROWS = 38;
+    const SCENE_ASPECT = 1024 / 576;
+    const CELL_ASPECT = (COLS / ROWS) / SCENE_ASPECT;
+    const FONT_FAMILY = "'Cascadia Mono', 'Consolas', 'Courier New', monospace";
+
+    const FIRE_W = 52;
+    const FIRE_H = 33;
+    const FIRE_COL0 = 28;
+    const FIRE_ROW0 = 0;
+    const CENTER_X = 26;
+    const ADVECTION_STEP = 0.095;
+
+    const CHARS = [",   *   m  MMM  M W M%  %%W%+%MMWM  MM .##MMW%                                            ////////////////////////////", "  * W  M W*WM;W*W }MW%  @%% @ %#*0|M%% ++    + M   '               *     _    *         ////////////////////-///-~-~z%", " .   WM;W*'W'W ('% WK%  %% +@W*M%= 7*%**W  W  M         *     '         /              /////////#/--/_/////////#///.. ", " MM*%W MW.M(M|.%|~#'#W. %%#  % (.%K  @ @#####K  \"                      (             /////_///~z///###*///////// /////", "MMWM  'W *M. WMW #WX.#|  #WW| MM  K ,'**M   X /3=            .    *     \\_          #///////\"/.////////////////////__-", "MWM W**;%%M* N*; (W%M=  %#% WWW;W# #M% KWXK      /      '       *           *        //////// ////-*\"___-~*_.=--\"__#/-", "% %;O|WW*X (%%.@M*@WW*MM(M  MM|@*+,;*%W |'XK M /+#%: .   .  ,       .           ___%%####_#~*\"\"###*\"~~-~/_############", "#%W(@%%%+M.M@MMW W.@    M WW % WW*|WM *WXMX &#=  ~+ :*                   ___%%##~*~###*\"____/--############**\"\"\\\\     ", "#@#*@ ;W  M*M M M.(MMMWMN .WW'X% (K*KKX';;;;;@ ,   .  ~+           __%%##/r~*.#################**\"\"       |   \\\\\\\\    ", "+;;;## #|*M  MMM*M*W M * M*|M* W@W ;K* ;;;,'*      * .  +       _%%%###########**'//      ||==####| |     |   \\ \\\\\\ |I", ";;=:; ###(#%W# (M.WW( W%NW.M WW  W#%;;XX%*K;*M*%+ ( .  I     : \\**\"\\{/  ;  ;|I] /// +; **%||=###=#| |     |  /|\\  \\\\|I", "&%##*/# M; WM.M% MW  WMM'WW   W %KX; K*  %XA));   ---  *+  :: | ::,I\\\\__ ;, |I/// *  X**  ||######| |       /_|_\\  \\|I", ";;*%O%;M%MWW WW* WWW  #% %& @ #KXK,;Y%%, ;;;@KXXA&+ .;(. *        , I  \\_-__|I//  #' ,,   ||######| |     +{AAAAA   |I", "   ###M  WMM M;WW M@% %%&WW;%@%W#',;   ;.XXX __ %&= /    *    |  X; I ,  ;\\\\\\I| ;; ,  ,   ||#=####| |___-{%0}       |I", "* -#)%;WW &*;;MW O%O #* #I%%M@%XO     ;.;      %&^_ I.    '   %{ ;; I  .,  ||I|   ..   ., ||{A####| | |@0\\{I        |I", "&%%#+W;  WWM%\\ *X*+ / / //%)%&%;;:.;;:;:.:.;,|-|--| + *~   ).    .; I , ;; ||I| , . , . ;%||######| | |A|\"          |I", "#% %  %@MW%K%~\\ |M) }/ /(;;:==#=;%X;+.=X;%=;%|\"|\"\"|    *),   |:;  _/I _____||I|____#______||######| |               |I", "W M; ;W#'./%W%\\\\\\{) ///#%%_ ,,:,,.,:*=-+~~.._|\"|\"\"|*.  ,*    |    |II**\"\"II||I|*II**II**II||===#==| |               |I", "WW WWWW#_    :; \\]) /##X%KKK:,..,.,:;:::,.,\"\"|\"|\"\"| .).*+'  ,+@;. /##888_||||I| | %+||,,||||,~\"\"\"-| |____,*--_  __ _|I", "###;##;###:      /#########WKWKXK:..,.::: \\--*\"S^; *'.*)  -+;###  \\@###|/~-||I|########~I-|/ _~~*\") I_IBgBB#~-*$ \\*_II", "%%##__7####:)  _____~~~~~~~~~~~~~~-~~~-~-~    ..  ,,;;,.    I{}+:}||**~~~~-||I|-~~~~~~~~~-|~#~-__=<I0I\\BNBNBNWK_ (o#)\\", "===@###C=;::  #####################=####**f$\" .,_,,,,... .::,.:._I||\"***_--||I|###########||==#####**\"\"\"*\"***~~I~*~###", "#######;::     ///'\\\\_//X___I__I___=@\\\\//__C**-*_. ,,,,,, _I%*_.IfI\"**~>*-_-|I|###########||||\"\"\"*\"-########====|  II#", "#|||  ||;;__  ///  \\\\\\//~~-____#######\\\\||IIIIII|  ==,,,,, #%~___ ;,.   ########**=--~~~_===||  /.\\,#,*(  ____||   ||_", "  ..,;   .** ///...\"\\\\/\"\"-#*####################*   ,, ,,,,#= .::;       ###########-_      ||  | |# # P~[-~--_.~%###3", " -** ,..,;  ///  ,  j\\\\::   :,. .||\"\"\"///   \\\\\"\"  ,      ;  ~/-:;==*;*    |||| *#######*_   ||~~\\~(L-L-\\_)_o~\"########", "###  --      \"*  ., ,\\\\ ,;,;  ,;,|| /// .:::=\\\\        , .  .,  ~~~   '*  ||||    *#########*-__    .\"\"\"///#|\\_I#####3", "######-   ;;, _  ...:- \\ : .. .. ||// ..,  ..   . .,;;    =   ....\" I..,  |||   .    \"\"*########|.:::::_*#/#|\\_\\_-*\"|-", "]***\\\\\\\"  *     --  .,...,  ,  , ||/ : :  ::-          ,.       ..     ..   ;,  .  .. .  |||||| ,.  __-|#=##| \\\\\\###_%", "####_\\\\\\,*   ,,. ,. --. .,,..  .  ,. ..  ,,,~=    $$$@   ; =g~< ,., ^ '-: .   . ::   ::  ||||||__~#######/##|#$_\\\\\\#*\"", "#########*~+___    _          ,.:  .  ;:X##%= .- *-$$%%$   \\I\"/@g@::,     .,,,.    ,.    ||,~############|##|\"  _\\\\\\_\"", "##################    ,.-- .:  .,:   :-\"/#@#@@@=@@$/C$$%@gg(##]..-\"### ,:,..   ,. ;; __-###############~=|##H\"  --.\\\\\\", "*;############\"\". ~~,,,  .   ,:.,.   :' I\"#@/C###>(##**\\\"\"\">-~-::'##@#,,:,..     _~-########I#####%##**\"~|#|'    _~_\\\\", ". \"*{||} [|||   -   .,.  ,. _____--**~-__  ##@@;####;@,,;##@;:####,@@.      __~##########%\"\"|I| ''\"\"*    \\#|   -  .   ", ",.  {||} [||]   ,. ____~~################I-,;.###@@##,;:#\";.##;;,      ,;   '##########.   _|I|_   ;.,  ||#|  :   .:::", ", , {||} [|||_-#######################~%%**'         \"\"##;.   ...  ,,   .    ||||  :||| ...{|I|#####~_ _|I#|::.   .   ", ":__~##########################I%%*\"I||}      **   _.                 --   ., ||||  ||||::::||I|*-#######~~#|   ;;,.   ", "*###################%%%^\"\"\".  \\\\\\ {|||}     ... .,.,.,.-  ,-..,.~       ::::  \"\"*~~III*' ..'*~* ,.. .\"\"*--|| *        "];
+    const COLORS = ["s...S...G..GGG..G.G.GG..gGGGggGgGG..Gg.ggGGGGG............................................TTTTTTTTTTTTTTTTTTTTTTTTTTTT", "..S.G..G.gGgGGGGG.GGGg..GGg.g.GGgGgGgg.gg....G.g...S...............S.....S....s.........TTTTTTTTTTTTTTTTTtTTTTTTTTtttt", ".s...ggGGGGGGG.GGG.ggG..gG.GgGgggG.gGgGgG..g..g.........S.....s.........S..............TTTTTTTTTTTTTTTTTTTTTTTTtTTTtt.", ".GGGgg.GgGGGGGGGGGGgGGg.GGg..g.gGgG..G.ggggggg..G......................S.............TTTTTTTTTttTTTttttTTTTTTTTT.TTTTT", "GGGg..GG.GGG.GGG.GGGGGg..gGgg.Gg..g.GggGG...g.ggG............s....s.....SS..........tTTTTTTTtTtTTTTTTTTTTTTTTTTTTTTttt", "Ggg.GGGGGGGG.GGG.GGGGG..Ggg.gGggGg.ggg.GgGg......G......S.......S...........S........TTTTTTTT.TTTTtttttttttttttttttttt", "G.GGGGGGGG.GGGGggGGGGGGGGG..gGgGGGGgggG.gGgG.g.gGGgG.G...s..S.......s...........ttttttttttttttttttttTTTttttttttttttttt", "GGGGGGGGGGGGGGGG.gGG....G.GG.G.GggGGg.GggGg.ggg..GG.GG...................Tttttttttttttttttttttttttttttttttttttttt.....", "GGGGG.GG..GGG.G.GGGGGGGGG.GGGGgG.GGGGGGgGgGggg.g...G..GG...........tttttttttttttttttttttttttttttttt.......s...Wwww....", "GGGGGG.GGGg..gggGGGG.G.G.GGGGG.GgG.gGG.gggGgg......g.g..g.......tttttttttttttttttttt......ddddddddd.d.....s...b.ddd.dd", "GGGGG.GGGGGGGG.GGGGGG.GGGGGG.GG..ggggggGgGggGgggg.g.G..g.....G.gdddddd..G..Gddd.ddd.GG.gGgddddddddd.d.....s..bbb..dddd", "GGGGGGG.GG.GGGGG.GG..GGGGGG...G.gGGg.gg..gGGGgG...Ggg..Gg..Gg.G.ggGddddd.gG.ddddd.G..gGG..ddddddddd.d.......bbbbb..ddd", "gGGGGGGGGGGG.GGG.GGG..GG.GG.G.GGGGgggggg.gGgggggggg.gggG.G........g.W..ddddddddd..gg.GG...ddddddddd.d.....TTbbbbb...dd", "...GGGG..GGG.GGGG.GGG.GGGGGGGGGGGGgG...GgGGG.GG.ggg.g....G....g..Gg.W.G..Gddddd.Gg.g..g...ddddddddd.dssssTTTT.......dd", "G.GGGGGGG.GGGGGG.GgG.GG.GgGGGssss.....GgG......gggg.gg....g...gG.gg.W..Gg..dddd...Gg...GG.ddddddddd.d.sssTTT........dd", "GGGGGGG..GGGgG.GGgG.G.G.GGGGGGssssssssGGGGGGgdwddwd.g.Gg...gg....gg.W.g.Gg.dddd.G.g.G.G.Ggddddddddd.d.sssT..........dd", "GG.G..GGGGGGgGG.GgG.GG.GGGGGGGGGGsssssssssGGGdddddd....gGG...ggG..ddW.dddgdddddddddgddddddddddddddd.d...............dd", "G.GG.GGGggGgGggGGGG.GgGGGGG.GGGGGGGGsssssssGddwddddGg..Gg....g....ddWdddddddddddddddddddddddddddddd.d...............dd", "GG.GGGGGG....gG.GGG.GGsbbttSSGGGGGGGGsssssssddddddd.gGgggg..ddddd.dGGggGddddddd.d.gdddgdddddSSSSSSd.ddwwdddwwd..ww.wdd", "GGGGGGGGGGG......ssssssbbbttSSSSsGGGGGGGs.sssdwWWW.GGggG..gGdddd..dGggGddddddddddddddddddddS.SSSSSs.bbSSSSssSSss.sdddd", "GGGGGGGGGGGGG..wwwwwwwwbbbttSSSSwwwwwwwwwW....WW..WWWsss....wwdddddddddddddddddwwwwwwwwwwddSSSSSSsbbbbbsSSssssss.ssddd", "GGGGGGGGGGGG..wwwwwwwwwwwwwwwwwwWwwwwwwwwwwww.WWWWWWWWWW.sssssddddddddddddddddddddddddddddddssdddddddddddddddddddddddd", "GGGGGGGGGG.....WWwwWwwwwwwwwwwwwwwwwwWWwWWwwwwwwwW.WWWWWW.wwwwdddddddddddwwwwwddddddddddddddddddbbbSSSddddddssssT..ddd", "GGGG..GGGGGG..wwW..WWWWWwwwwwwwwwwwwwwWWWWWWwWWWW..WWWWWWW.GwGGdd.sss...wwwwwwwwddwwwwwwdddddd..bbSSSSss..bbbbTT...ddw", "..GGGG...GGG.wwWssswwWWwwwwwwwwwwwwwwwwwwwwwwwwww...ss.WWWWGG.GGGG.......wwwwwwwwwwwww......dd..b.SS.S.sssbbbbTTTTdddd", ".sss.sssss..wWW..s..wWwss...sss.swwwwwWww...wwww..s......s..GGGGGGGGss....wwww.wwwwwwwwww...wwbbbbSSSSssssbbbbdddddddd", "www..ss......WW..ss.swW.ssss..sssww.Www.sssssww........s.s..ss..sss...ss..wwww....wwwwwwWwwWwwww....swwwWWwddwwddddddd", "wWWwWWW...sss.s..sssss.w.s.ss.ss.wwww.sss..ss...s.ssss....s...sssss.ssss..Www...s....wwwWWWWWWwwwsssssswwWwddwwwwddddd", "wwWwWwWw..s.....ss..ssssss..s..s.www.s.s..sss..........ss.......ss.....ss...ss..s..ss.s..wwwwww.ss..WWWWdwddd.ddwddddd", "wwWwwWwWss...sss.ss.sss.sssss..s..ss.ss..sssss....ssss...s.ssss.sss.s.sss.s...s.ss...ss..wwwwwwWwWwwwwwwddddddddwwwddd", "WWWwwwwwwwwwwww....s..........sss..s..SSsssss.SS.SSSSSSS...sSSsSSsSSs.....sssss....ss....WwswwwWWwwwdddddddddd..wwwwdd", "wwwWWwwWWwwwwwwwww....ssss.ss..sss...sSSsssSsssrrrrooooooossSSsSSSSsss.sssss...ss.ss.wwwwwwWWwdddwdddddddddddd..wwswww", "wwwwWWwwwWwwwwwws.wwsss..s...sssss...sS.SSssssSSSsrSSoooSSSsSSSSSSSSssssssss.....wWWwwwwWWwwwwddddddddddddddd....wwwww", "s.wwwwww.wwww...w...sss..ss.wwwWwwWwwWSSS..sssssssssssssssssssssssssss......WwwwWWwwWwwWwwwwddd.ddddd....ddd...w..s...", "ss..wwww.wwwW...ss.wwWWwwwwwWwwwwwwwWWWssssssssssssssssssssssssss......ss...wwwwwwwwwwws...Wdddd...sss..dddd..s...ssss", "s.s.wwww.wwwwWwwwwwwwwwWWwwWwWWWwwwwwwwsssss.........ssssss...sss..ss...s....wwww..swww.sssWdddddddddd.dddddsss...s...", "swwwwwwwwwwwwwwwWWWwWwWwwWwwwwwwwwwwwwW......ss...ss.................ss...ss.wwww..wwwwsssswdddddddddddddddd...ssss...", "WwWwwwWWWwwWwwwwwwwwwwwwwwws..www.WwwwW.....sss.ssssssss..sssssss.......ssss..wwwsswwwws.ssswsw.ssd.dddddddd.s........"];
+    const PALETTE = {
+      "g": "#3b8744", "G": "#6ec468", "t": "#3b8f8c", "T": "#6cc4bf",
+      "d": "#9c5630", "w": "#b88248", "W": "#e3bc82", "s": "#838780",
+      "S": "#bcc4c8", "b": "#82b5cc", "r": "#cf542a", "o": "#f09034",
+      "y": "#f8d46c", "fh": "#fff6c9", "fy": "#ffd052", "fo": "#ff8524",
+      "fr": "#e24b22", "fd": "#b3381e", "fk1": "#7e5540", "fk2": "#627079",
+      "fk3": "#434f57", "ff1": "#d5f56e", "ff2": "#f6ffb0", "eye": "#ffe275",
+      "lan1": "#ffe7a3", "lan2": "#ffaa44", "lan3": "#c96d2c"
+    };
+
+    const BASE_RGB = Object.create(null);
+    for (const [k, hex] of Object.entries(PALETTE)) {
+      const clean = hex.replace("#", "");
+      BASE_RGB[k] = [
+        parseInt(clean.slice(0, 2), 16),
+        parseInt(clean.slice(2, 4), 16),
+        parseInt(clean.slice(4, 6), 16)
+      ];
+    }
+    const FIREFLY_LIGHT_RGB = [228, 255, 138];
+
+    const FIRE_GLOBAL_COL = FIRE_COL0 + CENTER_X;
+    const FIRE_GLOBAL_ROW = 29;
+    const FIRE_HIT_MIN_COL = 43;
+    const FIRE_HIT_MAX_COL = 65;
+    const FIRE_HIT_MIN_ROW = 13;
+    const FIRE_HIT_MAX_ROW = 33;
+
+    // Lucerna zavěšená v pravém přístřešku (znak "|" na r10 s106, tělo "(o)" na r11 s105..107)
+    const LANTERN_COL = 106;
+    const LANTERN_ROW = 11;
+
+    const HEAT_CHARS_FH = ["@", "$", "#", "@", "$", "W", "#"];
+    const HEAT_CHARS_FY = ["$", "%", "&", "#", "$", "(", ")"];
+    const HEAT_CHARS_FO = ["%", "&", "(", ")", "#", "*", "%"];
+    const HEAT_CHARS_FR = ["(", ")", "*", "~", "^", "%", "#"];
+    const HEAT_CHARS_FD = ["~", "^", "*", "(", ")", ",", ";"];
+    const HEAT_CHARS_FK1 = ["~", "^", "'", ",", "~", "(", ")"];
+    const HEAT_CHARS_FK2 = ["(", ")", "~", ":", ";", "(", "~"];
+    const HEAT_CHARS_FK3 = [".", ":", "'", "`", ",", ".", ":"];
+
+    const LEAF_SWAP_FROM = "MW%#*;,";
+    const LEAF_SWAP_TO = "WM#%+,;";
+
+    // Předalokovaná tabulka hvězd na indexech (r * COLS + c) – bez spojování řetězců
+    const TOTAL_CELLS = ROWS * COLS;
+    const STARS_BY_CELL = new Array(TOTAL_CELLS).fill(null);
+    const STAR_CHARS = "*.,'+";
+    for (let r = 0; r <= 6; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (r >= 1 && r <= 4 && c >= 70 && c <= 74) continue;
+        const ch = CHARS[r][c];
+        const col = COLORS[r][c];
+        if ((col === "S" || col === "s") && STAR_CHARS.indexOf(ch) >= 0) {
+          const seed = (r * 73 + c * 41) % 97;
+          STARS_BY_CELL[r * COLS + c] = {
+            baseCh: ch,
+            phase: seed * 0.27,
+            speed: 0.45 + (seed % 11) * 0.065,
+            glintPhase: seed * 0.53,
+            glintSpeed: 0.22 + (seed % 7) * 0.04
+          };
+        }
+      }
+    }
+
+    // Platná místa pro oči v lese: r <= 13, c <= 41, r + c >= 10, uvnitř zeleného lesa (g/G)
+    const EYE_SPOTS = [];
+    for (let r = 1; r <= 13; r++) {
+      for (let c = 1; c <= 41; c++) {
+        if (r + c < 10) continue;
+        const colL = COLORS[r][c];
+        const colM = COLORS[r][c + 1];
+        const colR = COLORS[r][c + 2];
+        const isForestL = colL === "g" || colL === "G";
+        const isForestR = colR === "g" || colR === "G";
+        const isForestM = colM === "g" || colM === "G" || CHARS[r][c + 1] === " ";
+        if (isForestL && isForestR && isForestM) {
+          EYE_SPOTS.push({ r, c });
+        }
+      }
+    }
+
+    const EYE_STYLES = [
+      { open1: ["o", "o"], blink: ["-", "-"], open2: ["o", "o"], color: "#ffe275" },
+      { open1: ["O", "O"], blink: ["-", "-"], open2: ["O", "O"], color: "#fff08a" },
+      { open1: ["o", "O"], blink: ["-", "-"], open2: ["O", "o"], color: "#ffd866" },
+      { open1: ["o", "o"], blink: ["o", "-"], open2: ["o", "o"], color: "#ffe275" },
+      { open1: [">", "<"], blink: ["-", "-"], open2: ["o", "o"], color: "#ffe074" }
+    ];
+    const SCARED_EYES = [[">", "<"], ["O", "O"]];
+    const SCARED_DURATION = 0.90;
+
+    function blendColorToward(cls, targetRgb, amount) {
+      const rgb = BASE_RGB[cls];
+      if (!rgb) return PALETTE[cls] || PALETTE.s;
+      const t = Math.max(0, Math.min(0.70, amount));
+      const r = Math.min(255, Math.round(rgb[0] + (targetRgb[0] - rgb[0]) * t));
+      const g = Math.min(255, Math.round(rgb[1] + (targetRgb[1] - rgb[1]) * t));
+      const b = Math.min(255, Math.round(rgb[2] + (targetRgb[2] - rgb[2]) * t));
+      return "rgb(" + r + "," + g + "," + b + ")";
+    }
+
+    function blendWarmColor(cls, warmAmount) {
+      const rgb = BASE_RGB[cls];
+      if (!rgb) return PALETTE[cls] || PALETTE.s;
+      const t = Math.max(-0.22, Math.min(0.62, warmAmount));
+      let r, g, b;
+      if (t >= 0) {
+        r = Math.min(255, Math.round(rgb[0] + (255 - rgb[0]) * t * 0.96));
+        g = Math.min(255, Math.round(rgb[1] + (186 - rgb[1]) * t * 0.68));
+        b = Math.max(0, Math.round(rgb[2] + (76 - rgb[2]) * t * 0.45));
+      } else {
+        const factor = 1 + t;
+        r = Math.round(rgb[0] * factor);
+        g = Math.round(rgb[1] * factor);
+        b = Math.round(rgb[2] * factor);
+      }
+      return "rgb(" + r + "," + g + "," + b + ")";
+    }
+
+    // =========================================================================
+    // POMOCNÉ FUNKCE A STAV
+    // =========================================================================
+    function clamp(v, min, max) {
+      return v < min ? min : (v > max ? max : v);
+    }
+
+    function parseHexRgb(hex) {
+      const clean = String(hex || "#040908").replace("#", "");
+      if (clean.length === 3) {
+        return [
+          parseInt(clean[0] + clean[0], 16) || 4,
+          parseInt(clean[1] + clean[1], 16) || 9,
+          parseInt(clean[2] + clean[2], 16) || 8
+        ];
+      }
+      if (clean.length >= 6) {
+        return [
+          parseInt(clean.slice(0, 2), 16) || 4,
+          parseInt(clean.slice(2, 4), 16) || 9,
+          parseInt(clean.slice(4, 6), 16) || 8
+        ];
+      }
+      return [4, 9, 8];
+    }
+
+    document.documentElement.style.setProperty("--bg-color", CONFIG.backgroundColor);
+    document.documentElement.style.setProperty("--taskbar-pad", Math.max(0, CONFIG.taskbarPaddingPx) + "px");
+    const [BG_R, BG_G, BG_B] = parseHexRgb(CONFIG.backgroundColor);
+
+    const frameEl = document.getElementById("wallpaper-frame");
+    const sceneCanvas = document.getElementById("scene-canvas");
+    const lightCanvas = document.getElementById("light-canvas");
+    const sceneCtx = sceneCanvas.getContext("2d");
+    const lightCtx = lightCanvas.getContext("2d");
+
+    if (!sceneCtx || !lightCtx) return;
+
+    // Rozměry a pozice (přepočítávají se jen při resize)
+    let viewW = window.innerWidth;
+    let viewH = window.innerHeight;
+    let frameW = 1024;
+    let frameH = 576;
+    let cellW = frameW / COLS;
+    let cellH = frameH / ROWS;
+    let sceneLeft = 0;
+    let sceneTop = 0;
+    let sceneFontCss = "14px " + FONT_FAMILY;
+    let glowBlurFH = 5;
+    let glowBlurFY = 4;
+    let glowBlurFO = 3;
+    let glowBlurStar = 4;
+
+    // Simulace ohně (předalokované buffery)
+    let heat = new Float32Array(FIRE_W * FIRE_H);
+    let nextHeat = new Float32Array(FIRE_W * FIRE_H);
+
+    // Pevný object pool pro jiskry (nulové alokace v animační smyčce)
+    const MAX_SPARKS = 48;
+    const sparkPool = new Array(MAX_SPARKS);
+    for (let i = 0; i < MAX_SPARKS; i++) {
+      sparkPool[i] = {
+        active: false,
+        col: 0,
+        row: 0,
+        vy: 0,
+        vxJitter: 0,
+        life: 0,
+        decay: 0,
+        warmBias: 0
+      };
+    }
+    const sparkGridCh = new Array(TOTAL_CELLS).fill("");
+    const sparkGridCls = new Array(TOTAL_CELLS).fill("");
+    const sparkGridBright = new Uint8Array(TOTAL_CELLS);
+    const sparkDirtyIdx = new Int16Array(MAX_SPARKS);
+    let sparkDirtyCount = 0;
+
+    // Znovupoužitelný výstup pro heatToCell
+    const cellOut = { ch: " ", cls: "." };
+
+    let currentWind = 0;
+    let currentAvgHeat = 0.55;
+    let simTime = 0;
+    let windPhase = 0;
+    let advectionAcc = 0;
+
+    let gustTarget = 0.25;
+    let gustTimer = 2.4;
+    let gustIsStrong = false;
+
+    let lightTarget = 1.0;
+    let lightIntensity = 1.0;
+    let lightTimer = 0.9;
+    let pokeBoost = 0;
+
+    let lastLanternFlicker = 0.9;
+    let lastLanternSway = 0;
+
+    // Světlušky po celé scéně
+    const FIREFLY_COUNT = 9;
+    const fireflies = [];
+    for (let i = 0; i < FIREFLY_COUNT; i++) {
+      const homeC = 4 + Math.random() * (COLS - 8);
+      const homeR = 4 + Math.random() * (ROWS - 8);
+      fireflies.push({
+        homeC,
+        homeR,
+        driftC: (Math.random() - 0.5) * 1.4,
+        driftR: (Math.random() - 0.5) * 0.7,
+        c: homeC,
+        r: homeR,
+        vx: 0,
+        vy: 0,
+        phaseX: Math.random() * Math.PI * 2,
+        phaseY: Math.random() * Math.PI * 2,
+        speedX: 0.85 + Math.random() * 0.55,
+        speedY: 1.0 + Math.random() * 0.65,
+        blinkPhase: Math.random() * Math.PI * 2,
+        blinkSpeed: 1.15 + Math.random() * 0.85,
+        ampC: 4.0 + Math.random() * 4.5,
+        ampR: 1.8 + Math.random() * 2.2,
+        glow: 0
+      });
+    }
+
+    // Oči v lese + lístky po vyplašení
+    const leafPuffs = [];
+    let lastEyeStyleIdx = -1;
+    let eyeState = {
+      phase: "hidden",
+      timer: 5.0 + Math.random() * 6.0,
+      spot: EYE_SPOTS[0] || { r: 8, c: 12 },
+      style: EYE_STYLES[0],
+      scaredChars: [">", "<"],
+      scaredElapsed: 0,
+      scaredGlow: 0,
+      alpha: 0,
+      shakePhase: 0
+    };
+
+    function triggerEyesNow() {
+      if (!EYE_SPOTS.length) return;
+      const nextSpot = EYE_SPOTS[Math.floor(Math.random() * EYE_SPOTS.length)];
+      let idx = Math.floor(Math.random() * EYE_STYLES.length);
+      if (idx === lastEyeStyleIdx) idx = (idx + 1) % EYE_STYLES.length;
+      lastEyeStyleIdx = idx;
+      eyeState = {
+        phase: "in",
+        timer: 0.42,
+        spot: nextSpot,
+        style: EYE_STYLES[idx],
+        scaredChars: SCARED_EYES[Math.floor(Math.random() * SCARED_EYES.length)],
+        scaredElapsed: 0,
+        scaredGlow: 0,
+        alpha: 0,
+        shakePhase: 0
+      };
+    }
+
+    function clientToCell(clientX, clientY) {
+      if (frameW <= 0 || frameH <= 0) return null;
+      const c = ((clientX - sceneLeft) / frameW) * COLS;
+      const r = ((clientY - sceneTop) / frameH) * ROWS;
+      if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return null;
+      return { c, r };
+    }
+
+    function isInsideFireRect(cell) {
+      if (!cell) return false;
+      return (
+        cell.c >= FIRE_HIT_MIN_COL &&
+        cell.c <= FIRE_HIT_MAX_COL &&
+        cell.r >= FIRE_HIT_MIN_ROW &&
+        cell.r <= FIRE_HIT_MAX_ROW
+      );
+    }
+
+    function isInsideEyesHitbox(cell) {
+      if (!cell) return false;
+      if (eyeState.alpha <= 0.25 || eyeState.phase === "hidden" || eyeState.phase === "scared") return false;
+      return (
+        Math.abs(cell.c - (eyeState.spot.c + 1)) <= 3.6 &&
+        Math.abs(cell.r - eyeState.spot.r) <= 2.3
+      );
+    }
+
+    function stokeFire() {
+      pokeBoost = Math.min(1.4, pokeBoost + 0.92);
+      lightTarget = 1.48;
+      lightTimer = 0.85;
+      const extraSparks = 4 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < extraSparks; i++) spawnSpark();
+    }
+
+    function scareEyes() {
+      eyeState.phase = "scared";
+      eyeState.timer = SCARED_DURATION;
+      eyeState.scaredElapsed = 0;
+      eyeState.scaredGlow = 0;
+      eyeState.alpha = 1;
+      eyeState.shakePhase = 0;
+      eyeState.scaredChars = SCARED_EYES[Math.floor(Math.random() * SCARED_EYES.length)];
+
+      const leafChars = ["*", ",", "'", ";", "+", "`"];
+      const count = 6 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 0.35 + Math.random() * 0.75;
+        leafPuffs.push({
+          col: eyeState.spot.c + 1 + (Math.random() - 0.5) * 2.2,
+          row: eyeState.spot.r + (Math.random() - 0.5) * 0.8,
+          vx: Math.cos(angle) * speed * 1.4,
+          vy: Math.sin(angle) * speed * 0.55 - 0.22,
+          ch: leafChars[Math.floor(Math.random() * leafChars.length)],
+          cls: Math.random() < 0.5 ? "G" : "g",
+          life: 1.0,
+          decay: 0.045 + Math.random() * 0.035
+        });
+      }
+    }
+
+    // Interaktivní baterka a časování smyčky
+    let animTimeSec = 0;
+    let hasMouseMoved = false;
+    let lastMouseMoveAt = -1e9;
+    let targetX = viewW * 0.5;
+    let targetY = viewH * 0.5;
+    let beamX = targetX;
+    let beamY = targetY;
+    let flashlightAlpha = 0;
+
+    let rafId = 0;
+    let lastLoopAt = 0;
+    let lastFireAt = 0;
+    let lastLightAt = 0;
+
+    function resize() {
+      viewW = window.innerWidth;
+      viewH = window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+
+      const taskPad = Math.max(0, CONFIG.taskbarPaddingPx);
+      const availW = Math.max(320, viewW * 0.96);
+      const availH = Math.max(180, viewH - taskPad - 20);
+
+      if (typeof CONFIG.fontSize === "number" && CONFIG.fontSize > 0) {
+        cellH = CONFIG.fontSize / 0.90;
+        cellW = cellH / CELL_ASPECT;
+        frameW = COLS * cellW;
+        frameH = ROWS * cellH;
+      } else {
+        const userScale = clamp(typeof CONFIG.scale === "number" ? CONFIG.scale : 1.0, 0.35, 1.5);
+        let baseW;
+        let baseH;
+        if (availW / availH > SCENE_ASPECT) {
+          baseH = availH;
+          baseW = baseH * SCENE_ASPECT;
+        } else {
+          baseW = availW;
+          baseH = baseW / SCENE_ASPECT;
+        }
+        frameW = Math.min(availW, baseW * userScale);
+        frameH = Math.min(availH, frameW / SCENE_ASPECT);
+        frameW = frameH * SCENE_ASPECT;
+        cellW = frameW / COLS;
+        cellH = frameH / ROWS;
+      }
+
+      const roundedW = Math.round(frameW);
+      const roundedH = Math.round(frameH);
+      frameEl.style.width = roundedW + "px";
+      frameEl.style.height = roundedH + "px";
+
+      sceneLeft = Math.round((viewW - roundedW) * 0.5);
+      sceneTop = Math.round(Math.max(0, (viewH - taskPad - roundedH) * 0.5));
+
+      sceneCanvas.width = Math.max(1, Math.round(roundedW * dpr));
+      sceneCanvas.height = Math.max(1, Math.round(roundedH * dpr));
+      sceneCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      lightCanvas.width = Math.max(1, Math.round(viewW * dpr));
+      lightCanvas.height = Math.max(1, Math.round(viewH * dpr));
+      lightCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const fontSizePx = typeof CONFIG.fontSize === "number" && CONFIG.fontSize > 0
+        ? CONFIG.fontSize
+        : Math.max(6, cellH * 0.90);
+      sceneFontCss = fontSizePx.toFixed(2) + "px " + FONT_FAMILY;
+
+      glowBlurFH = Math.max(4, cellH * 0.55);
+      glowBlurFY = Math.max(3, cellH * 0.40);
+      glowBlurFO = Math.max(2, cellH * 0.28);
+      glowBlurStar = Math.max(3, cellH * 0.38);
+
+      if (!hasMouseMoved) {
+        targetX = viewW * 0.5;
+        targetY = viewH * 0.5;
+        beamX = targetX;
+        beamY = targetY;
+      }
+    }
+
+    function pickNextGust() {
+      const roll = Math.random();
+      if (roll < 0.30) {
+        gustTarget = (Math.random() - 0.5) * 0.45;
+        gustTimer = 2.2 + Math.random() * 3.2;
+        gustIsStrong = false;
+      } else if (roll < 0.68) {
+        const dir = Math.random() < 0.5 ? -1 : 1;
+        gustTarget = dir * (0.70 + Math.random() * 0.65);
+        gustTimer = 1.8 + Math.random() * 2.6;
+        gustIsStrong = false;
+      } else {
+        const dir = Math.random() < 0.5 ? -1 : 1;
+        gustTarget = dir * (1.45 + Math.random() * 0.75);
+        gustTimer = 1.1 + Math.random() * 1.4;
+        gustIsStrong = true;
+      }
+    }
+
+    function spawnSpark() {
+      for (let i = 0; i < MAX_SPARKS; i++) {
+        const sp = sparkPool[i];
+        if (!sp.active) {
+          sp.active = true;
+          sp.col = FIRE_COL0 + CENTER_X + (Math.random() - 0.5) * 10;
+          sp.row = FIRE_ROW0 + FIRE_H - 4 - Math.random() * 6;
+          sp.vy = -(0.32 + Math.random() * 0.58);
+          sp.vxJitter = (Math.random() - 0.5) * 0.28;
+          sp.life = 1.0;
+          sp.decay = 0.018 + Math.random() * 0.026;
+          sp.warmBias = Math.random();
+          return;
+        }
+      }
+    }
+
+    function stepEyes(dtSec) {
+      for (let i = leafPuffs.length - 1; i >= 0; i--) {
+        const lp = leafPuffs[i];
+        lp.col += lp.vx;
+        lp.row += lp.vy;
+        lp.vy += 0.035;
+        lp.vx *= 0.94;
+        lp.life -= lp.decay;
+        if (lp.life <= 0) leafPuffs.splice(i, 1);
+      }
+
+      eyeState.timer -= dtSec;
+      if (eyeState.phase === "hidden") {
+        eyeState.alpha = 0;
+        eyeState.scaredGlow = 0;
+        if (eyeState.timer <= 0) triggerEyesNow();
+      } else if (eyeState.phase === "in") {
+        eyeState.alpha = Math.min(1, 1 - eyeState.timer / 0.42);
+        if (eyeState.timer <= 0) {
+          eyeState.phase = "open1";
+          eyeState.timer = 1.25 + Math.random() * 0.9;
+          eyeState.alpha = 1;
+        }
+      } else if (eyeState.phase === "open1") {
+        eyeState.alpha = 1;
+        if (eyeState.timer <= 0) {
+          eyeState.phase = "blink";
+          eyeState.timer = 0.18;
+        }
+      } else if (eyeState.phase === "blink") {
+        eyeState.alpha = 0.88;
+        if (eyeState.timer <= 0) {
+          eyeState.phase = "open2";
+          eyeState.timer = 1.05 + Math.random() * 0.8;
+        }
+      } else if (eyeState.phase === "open2") {
+        eyeState.alpha = 1;
+        if (eyeState.timer <= 0) {
+          eyeState.phase = "out";
+          eyeState.timer = 0.55;
+        }
+      } else if (eyeState.phase === "out") {
+        eyeState.alpha = Math.max(0, eyeState.timer / 0.55);
+        if (eyeState.timer <= 0) {
+          eyeState.phase = "hidden";
+          eyeState.timer = 12 + Math.random() * 12;
+          eyeState.alpha = 0;
+        }
+      } else if (eyeState.phase === "scared") {
+        eyeState.scaredElapsed += dtSec;
+        eyeState.shakePhase += dtSec * 44;
+        const p = Math.max(0, Math.min(1, eyeState.scaredElapsed / SCARED_DURATION));
+        eyeState.scaredGlow = Math.sin(p * Math.PI);
+        if (p <= 0.62) {
+          eyeState.alpha = 1;
+        } else {
+          const fadeT = (p - 0.62) / 0.38;
+          eyeState.alpha = Math.max(0, 1 - fadeT * fadeT * (3 - 2 * fadeT));
+        }
+        if (eyeState.timer <= 0) {
+          eyeState.phase = "hidden";
+          eyeState.timer = 4.5 + Math.random() * 4.0;
+          eyeState.scaredGlow = 0;
+          eyeState.alpha = 0;
+        }
+      }
+    }
+
+    function stepFireflies(dtSec) {
+      for (const ff of fireflies) {
+        ff.homeC += ff.driftC * dtSec;
+        ff.homeR += ff.driftR * dtSec;
+        if (ff.homeC < 4 || ff.homeC > COLS - 5) {
+          ff.driftC *= -1;
+          ff.homeC = Math.max(4, Math.min(COLS - 5, ff.homeC));
+        }
+        if (ff.homeR < 3 || ff.homeR > ROWS - 4) {
+          ff.driftR *= -1;
+          ff.homeR = Math.max(3, Math.min(ROWS - 4, ff.homeR));
+        }
+
+        const targetC = Math.max(2, Math.min(COLS - 3, ff.homeC + Math.sin(simTime * ff.speedX + ff.phaseX) * ff.ampC));
+        const targetR = Math.max(2, Math.min(ROWS - 3, ff.homeR + Math.cos(simTime * ff.speedY + ff.phaseY) * ff.ampR));
+        ff.vx = (ff.vx + (targetC - ff.c) * 1.25 * dtSec) * Math.exp(-dtSec * 2.4);
+        ff.vy = (ff.vy + (targetR - ff.r) * 1.25 * dtSec) * Math.exp(-dtSec * 2.4);
+        ff.c = Math.max(2, Math.min(COLS - 3, ff.c + ff.vx));
+        ff.r = Math.max(2, Math.min(ROWS - 3, ff.r + ff.vy));
+      }
+    }
+
+    function stepFireTick(dtSec) {
+      simTime += dtSec;
+
+      gustTimer -= dtSec;
+      if (gustTimer <= 0) pickNextGust();
+
+      const liveTargetW = gustTarget + 0.18 * Math.sin(simTime * 2.1);
+      const windLerp = gustIsStrong ? 0.24 : 0.13;
+      currentWind += (liveTargetW - currentWind) * windLerp;
+      windPhase += dtSec * (1.2 + Math.abs(currentWind) * 2.4);
+
+      pokeBoost = Math.max(0, pokeBoost - dtSec * 0.34);
+
+      lightTimer -= dtSec;
+      if (lightTimer <= 0) {
+        const roll = Math.random();
+        if (roll < 0.25) {
+          lightTarget = 1.20 + Math.random() * 0.22;
+          lightTimer = 0.45 + Math.random() * 0.75;
+        } else if (roll < 0.55) {
+          lightTarget = 0.68 + Math.random() * 0.16;
+          lightTimer = 0.60 + Math.random() * 1.10;
+        } else {
+          lightTarget = 0.90 + Math.random() * 0.24;
+          lightTimer = 0.55 + Math.random() * 0.95;
+        }
+      }
+      const effectiveTarget = lightTarget + pokeBoost * 0.62;
+      lightIntensity += (effectiveTarget - lightIntensity) * 0.20;
+
+      const bottomOffset = (FIRE_H - 1) * FIRE_W;
+      const p1 = CENTER_X - 2.9 + 0.95 * Math.sin(simTime * 2.4);
+      const p2 = CENTER_X + 0.1 + 0.85 * Math.sin(simTime * 1.8 + 1.2);
+      const p3 = CENTER_X + 2.9 + 0.95 * Math.sin(simTime * 2.7 + 2.5);
+
+      const pulseScale = 0.88 + 0.20 * (lightIntensity - 0.85) + pokeBoost * 0.32;
+      const amp1 = (0.78 + 0.24 * Math.sin(simTime * 3.1 + 0.4)) * pulseScale;
+      const amp2 = (0.86 + 0.18 * Math.sin(simTime * 2.5 + 2.1)) * pulseScale;
+      const amp3 = (0.76 + 0.24 * Math.sin(simTime * 3.5 + 4.0)) * pulseScale;
+
+      for (let x = 0; x < FIRE_W; x++) {
+        const wSpread = 1 + pokeBoost * 0.30;
+        const d1 = (x - p1) / (2.2 * wSpread);
+        const d2 = (x - p2) / (2.3 * wSpread);
+        const d3 = (x - p3) / (2.2 * wSpread);
+        const plume = Math.max(
+          amp1 * Math.exp(-d1 * d1),
+          amp2 * Math.exp(-d2 * d2),
+          amp3 * Math.exp(-d3 * d3)
+        );
+        const baseDist = Math.abs(x - CENTER_X);
+        const flatBed = baseDist <= (4.2 + pokeBoost * 1.1)
+          ? Math.min(1.0, 0.72 + pokeBoost * 0.26 + 0.18 * Math.random())
+          : 0;
+        const combined = Math.max(plume * (0.82 + 0.22 * Math.random()), flatBed);
+        heat[bottomOffset + x] = combined > 0.20 ? Math.min(1.0, combined) : 0;
+      }
+
+      const hotCoolFactor = 1 - Math.min(0.56, pokeBoost * 0.44);
+      const midCoolFactor = 1 - Math.min(0.46, pokeBoost * 0.35);
+
+      let heatSum = 0;
+      for (let y = 0; y < FIRE_H - 1; y++) {
+        const heightFrac = 1.0 - (y / (FIRE_H - 1));
+        const wave = 0.40 * Math.sin(y * 0.45 - simTime * 4.4);
+        const windShift = currentWind * (0.18 + 0.72 * heightFrac) + wave * (0.25 + 0.70 * heightFrac);
+
+        for (let x = 0; x < FIRE_W; x++) {
+          const jitter = (Math.random() - 0.5) * 0.65;
+          const srcX = x - windShift + jitter;
+          const x0 = Math.floor(srcX);
+          const x1 = x0 + 1;
+          const frac = srcX - x0;
+
+          const rowBelow = (y + 1) * FIRE_W;
+          const h0 = (x0 >= 0 && x0 < FIRE_W) ? heat[rowBelow + x0] : 0;
+          const h1 = (x1 >= 0 && x1 < FIRE_W) ? heat[rowBelow + x1] : 0;
+          let below = h0 * (1 - frac) + h1 * frac;
+
+          if (below <= 0.28 && x0 > 0 && x1 < FIRE_W - 1) {
+            const hL = heat[rowBelow + x0 - 1];
+            const hR = heat[rowBelow + x1 + 1];
+            below = 0.14 * hL + 0.72 * below + 0.14 * hR;
+          }
+
+          const axisX = CENTER_X + currentWind * heightFrac * 7.5 + wave * 1.5;
+          const distFromAxis = Math.abs(x - axisX);
+          const channelHalfW = 4.6 + heightFrac * 4.2 + pokeBoost * 1.7;
+          const outside = Math.max(0, distFromAxis - channelHalfW);
+          const channelPenalty = 0.026 * outside;
+
+          let cool;
+          if (below > 0.74) cool = (0.072 + Math.random() * 0.048) * hotCoolFactor + channelPenalty;
+          else if (below > 0.27) cool = (0.036 + Math.random() * 0.046) * midCoolFactor + channelPenalty;
+          else cool = 0.0048 + Math.random() * 0.0068 + channelPenalty * 0.24;
+
+          const val = Math.max(0, below - cool);
+          nextHeat[y * FIRE_W + x] = val;
+          if (y > FIRE_H - 13) heatSum += val;
+        }
+      }
+
+      const tmp = heat;
+      heat = nextHeat;
+      nextHeat = tmp;
+      currentAvgHeat = Math.min(1, heatSum / (FIRE_W * 3.8));
+
+      const burstCount = (lightIntensity > 1.12 || gustIsStrong || pokeBoost > 0.25) ? 3 : 2;
+      for (let b = 0; b < burstCount; b++) {
+        if (Math.random() < (0.72 + pokeBoost * 0.12)) spawnSpark();
+      }
+
+      for (let i = 0; i < MAX_SPARKS; i++) {
+        const sp = sparkPool[i];
+        if (!sp.active) continue;
+        sp.row += sp.vy;
+        sp.col += currentWind * 0.68 + sp.vxJitter + (Math.random() - 0.5) * 0.45;
+        sp.life -= sp.decay;
+        if (sp.life <= 0 || sp.row < 0 || sp.col < 2 || sp.col >= COLS - 2) {
+          sp.active = false;
+        }
+      }
+
+      stepFireflies(dtSec);
+      stepEyes(dtSec);
+    }
+
+    function heatToCell(hVal, r, c) {
+      const b = pokeBoost;
+      const thWhite = 0.84 - b * 0.08;
+      const thYellow = 0.70 - b * 0.09;
+      const thOrange = 0.52 - b * 0.08;
+      const n = ((r * 31 + c * 17 + Math.floor(simTime * 11)) % 7 + 7) % 7;
+      if (hVal >= thWhite) { cellOut.ch = HEAT_CHARS_FH[n]; cellOut.cls = "fh"; }
+      else if (hVal >= thYellow) { cellOut.ch = HEAT_CHARS_FY[n]; cellOut.cls = "fy"; }
+      else if (hVal >= thOrange) { cellOut.ch = HEAT_CHARS_FO[n]; cellOut.cls = "fo"; }
+      else if (hVal >= 0.36) { cellOut.ch = HEAT_CHARS_FR[n]; cellOut.cls = "fr"; }
+      else if (hVal >= 0.27) { cellOut.ch = HEAT_CHARS_FD[n]; cellOut.cls = "fd"; }
+      else if (hVal >= 0.19) { cellOut.ch = HEAT_CHARS_FK1[n]; cellOut.cls = "fk1"; }
+      else if (hVal >= 0.11) { cellOut.ch = HEAT_CHARS_FK2[n]; cellOut.cls = "fk2"; }
+      else { cellOut.ch = HEAT_CHARS_FK3[n]; cellOut.cls = "fk3"; }
+    }
+
+    function renderScene() {
+      sceneCtx.clearRect(0, 0, frameW, frameH);
+      sceneCtx.font = sceneFontCss;
+      sceneCtx.textAlign = "center";
+      sceneCtx.textBaseline = "middle";
+
+      // Záře lucerny v pravém přístřešku
+      const lanternFlicker = 0.86 + 0.14 * Math.sin(animTimeSec * 5.2) + 0.06 * Math.sin(animTimeSec * 11.7);
+      const lanternSway = Math.sin(animTimeSec * 1.45) * 1.2 + currentWind * 0.9;
+      lastLanternFlicker = lanternFlicker;
+      lastLanternSway = lanternSway;
+
+      const lx = (LANTERN_COL + 0.5) * cellW + lanternSway;
+      const ly = (LANTERN_ROW + 0.5) * cellH;
+      const lr = cellW * 12;
+      const lg = sceneCtx.createRadialGradient(lx, ly, 0, lx, ly, lr);
+      lg.addColorStop(0, "rgba(255, 198, 95, " + (0.22 * lanternFlicker).toFixed(3) + ")");
+      lg.addColorStop(0.45, "rgba(255, 146, 52, " + (0.09 * lanternFlicker).toFixed(3) + ")");
+      lg.addColorStop(1, "rgba(255, 146, 52, 0)");
+      sceneCtx.fillStyle = lg;
+      sceneCtx.beginPath();
+      sceneCtx.arc(lx, ly, lr, 0, Math.PI * 2);
+      sceneCtx.fill();
+
+      // Plynulá teplá záře očí v lese
+      if (eyeState.alpha > 0.02) {
+        const boost = eyeState.phase === "scared" ? eyeState.scaredGlow : 0;
+        const ex = (eyeState.spot.c + 1.5) * cellW;
+        const ey = (eyeState.spot.r + 0.5) * cellH;
+        const er = cellW * (6.2 + boost * 3.8);
+        const aCore = Math.min(0.62, (0.36 + boost * 0.26) * eyeState.alpha);
+        const aMid = Math.min(0.28, (0.15 + boost * 0.13) * eyeState.alpha);
+        const eg = sceneCtx.createRadialGradient(ex, ey, 0, ex, ey, er);
+        eg.addColorStop(0, "rgba(255, 224, 112, " + aCore.toFixed(3) + ")");
+        eg.addColorStop(0.45, "rgba(255, 186, 62, " + aMid.toFixed(3) + ")");
+        eg.addColorStop(1, "rgba(255, 186, 62, 0)");
+        sceneCtx.fillStyle = eg;
+        sceneCtx.beginPath();
+        sceneCtx.arc(ex, ey, er, 0, Math.PI * 2);
+        sceneCtx.fill();
+      }
+
+      // Malinká světýlka svítících světlušek na pozadí
+      const activeFireflies = [];
+      const fireflyMap = Object.create(null);
+      for (const ff of fireflies) {
+        const glow = Math.pow(0.5 + 0.5 * Math.sin(animTimeSec * ff.blinkSpeed + ff.blinkPhase), 1.9);
+        ff.glow = glow;
+        if (glow < 0.14) continue;
+        activeFireflies.push(ff);
+
+        const ffx = (ff.c + 0.5) * cellW;
+        const ffy = (ff.r + 0.5) * cellH;
+        const ffr = cellW * (3.6 + glow * 2.2);
+        const ffg = sceneCtx.createRadialGradient(ffx, ffy, 0, ffx, ffy, ffr);
+        ffg.addColorStop(0, "rgba(226, 255, 132, " + (0.24 * glow).toFixed(3) + ")");
+        ffg.addColorStop(0.5, "rgba(195, 238, 92, " + (0.09 * glow).toFixed(3) + ")");
+        ffg.addColorStop(1, "rgba(195, 238, 92, 0)");
+        sceneCtx.fillStyle = ffg;
+        sceneCtx.beginPath();
+        sceneCtx.arc(ffx, ffy, ffr, 0, Math.PI * 2);
+        sceneCtx.fill();
+
+        const fr = Math.round(ff.r);
+        const fc = Math.round(ff.c);
+        if (fr >= 0 && fr < ROWS && fc >= 0 && fc < COLS) {
+          fireflyMap[fr * COLS + fc] = {
+            ch: glow > 0.72 ? "*" : (glow > 0.42 ? "+" : "."),
+            cls: glow > 0.68 ? "ff2" : "ff1",
+            alpha: Math.min(1, glow * 1.15)
+          };
+        }
+      }
+
+      const leafPuffMap = Object.create(null);
+      for (const lp of leafPuffs) {
+        const lrIdx = Math.round(lp.row);
+        const lcIdx = Math.round(lp.col);
+        if (lrIdx >= 0 && lrIdx < ROWS && lcIdx >= 0 && lcIdx < COLS) {
+          leafPuffMap[lrIdx * COLS + lcIdx] = lp;
+        }
+      }
+
+      // Vyčištění minulé mřížky jisker bez alokací
+      for (let i = 0; i < sparkDirtyCount; i++) {
+        const idx = sparkDirtyIdx[i];
+        sparkGridCh[idx] = "";
+        sparkGridCls[idx] = "";
+        sparkGridBright[idx] = 0;
+      }
+      sparkDirtyCount = 0;
+
+      for (let i = 0; i < MAX_SPARKS; i++) {
+        const sp = sparkPool[i];
+        if (!sp.active) continue;
+        const sr = Math.round(sp.row);
+        const sc = Math.round(sp.col);
+        if (sr >= 0 && sr < ROWS && sc >= 0 && sc < COLS) {
+          const idx = sr * COLS + sc;
+          if (!sparkGridCh[idx] && sparkDirtyCount < MAX_SPARKS) {
+            sparkDirtyIdx[sparkDirtyCount++] = idx;
+          }
+          sparkGridCh[idx] = sp.life > 0.62 ? "*" : (sp.life > 0.30 ? "'" : ".");
+          if (sp.life > 0.84 && sp.warmBias > 0.65) sparkGridCls[idx] = "fy";
+          else if (sp.life > 0.48) sparkGridCls[idx] = "fo";
+          else if (sp.life > 0.20) sparkGridCls[idx] = "fr";
+          else sparkGridCls[idx] = "fd";
+          sparkGridBright[idx] = sp.life > 0.45 ? 1 : 0;
+        }
+      }
+
+      const windMag = Math.abs(currentWind);
+      const fireDelta = (lightIntensity - 0.92) + pokeBoost * 0.55;
+      const glowRadius = 30 + pokeBoost * 12;
+      let lastColor = "";
+      let lastShadow = -1;
+      let lastAlpha = 1.0;
+
+      for (let r = 0; r < ROWS; r++) {
+        const baseChars = CHARS[r];
+        const baseColors = COLORS[r];
+        const fy = r - FIRE_ROW0;
+        const inFireY = (fy >= 0 && fy < FIRE_H - 1);
+        const py = (r + 0.5) * cellH;
+        const rowBaseIdx = r * COLS;
+
+        for (let c = 0; c < COLS; c++) {
+          const cellIdx = rowBaseIdx + c;
+          let ch = baseChars[c] || " ";
+          let cls = baseColors[c] || ".";
+          let alpha = 1.0;
+          let starGlint = false;
+          let drawOffsetX = 0;
+          let customColor = "";
+          let customShadow = -1;
+
+          if (r <= 17 && c <= 52 && (cls === "g" || cls === "G") && ch !== " ") {
+            const canopyHeight = 1.0 - (r / 18.0);
+            const branchWave = Math.sin(animTimeSec * 2.0 + c * 0.34 + r * 0.55);
+            drawOffsetX = (currentWind * 1.9 + branchWave * (0.35 + windMag * 0.55)) * canopyHeight;
+
+            if (windMag > 0.52) {
+              const rustleWave = Math.sin(c * 0.28 - r * 0.22 - windPhase * 1.35);
+              if (rustleWave > 0.82 && ((r * 17 + c * 31) % 3 === 0)) {
+                const swapPos = LEAF_SWAP_FROM.indexOf(ch);
+                if (swapPos >= 0) ch = LEAF_SWAP_TO[swapPos];
+                if (windMag > 0.95) cls = (cls === "g") ? "G" : "g";
+              }
+            }
+          }
+
+          if (r <= 6) {
+            const st = STARS_BY_CELL[cellIdx];
+            if (st) {
+              const wave = 0.5 + 0.5 * Math.sin(animTimeSec * st.speed + st.phase);
+              const glint = Math.pow(0.5 + 0.5 * Math.sin(animTimeSec * st.glintSpeed + st.glintPhase), 10);
+              alpha = 0.42 + 0.58 * wave;
+              if (glint > 0.72) {
+                alpha = 1.0;
+                starGlint = true;
+                if (st.baseCh === ".") ch = "+";
+                else if (st.baseCh === "*") ch = (glint > 0.88 ? "+" : "*");
+              }
+            }
+          }
+
+          // Lucerna v pravém přístřešku ("|" na r=10, c=106; "(o)" na r=11, c=105..107)
+          if (r === LANTERN_ROW - 1 && c === LANTERN_COL) {
+            ch = "|";
+            cls = "lan3";
+            drawOffsetX = lanternSway * 0.5;
+          } else if (r === LANTERN_ROW && c === LANTERN_COL - 1) {
+            ch = "(";
+            cls = "lan3";
+            drawOffsetX = lanternSway;
+          } else if (r === LANTERN_ROW && c === LANTERN_COL) {
+            ch = lanternFlicker > 0.92 ? "*" : "o";
+            cls = lanternFlicker > 0.92 ? "lan1" : "lan2";
+            drawOffsetX = lanternSway;
+            customShadow = 2;
+          } else if (r === LANTERN_ROW && c === LANTERN_COL + 1) {
+            ch = ")";
+            cls = "lan3";
+            drawOffsetX = lanternSway;
+          } else if (r >= LANTERN_ROW - 4 && r <= LANTERN_ROW + 5 && c >= LANTERN_COL - 9 && c <= LANTERN_COL + 8 && ch !== " " && cls !== ".") {
+            const ld = Math.hypot((c - LANTERN_COL) * 0.75, (r - LANTERN_ROW) * 1.45);
+            if (ld < 6.8) {
+              const lp = (1 - ld / 6.8) * 0.36 * lanternFlicker;
+              customColor = blendWarmColor(cls, lp);
+            }
+          }
+
+          // Dynamické odlesky ohně na okolí
+          if (ch !== " " && cls !== "." && r >= 10 && !customColor) {
+            const distFire = Math.hypot((c - FIRE_GLOBAL_COL) * 0.65, (r - FIRE_GLOBAL_ROW) * 1.45);
+            if (distFire < glowRadius && (cls === "w" || cls === "W" || cls === "d" || cls === "s" || cls === "S" || cls === "g" || cls === "G")) {
+              const prox = Math.pow(1 - distFire / glowRadius, 1.38);
+              const warmShift = fireDelta * prox * 0.92;
+              if (Math.abs(warmShift) > 0.025) {
+                customColor = blendWarmColor(cls, warmShift);
+              }
+            }
+          }
+
+          // Osvětlení okolních znaků malým světlem světlušek
+          if (activeFireflies.length > 0 && ch !== " " && cls !== ".") {
+            let bestLight = 0;
+            for (let fi = 0; fi < activeFireflies.length; fi++) {
+              const ff = activeFireflies[fi];
+              const dC = c - ff.c;
+              if (dC < -5.5 || dC > 5.5) continue;
+              const dR = (r - ff.r) * 1.7;
+              if (dR < -5.5 || dR > 5.5) continue;
+              const d = Math.hypot(dC, dR);
+              if (d < 5.0) {
+                const amt = (1 - d / 5.0) * ff.glow * 0.58;
+                if (amt > bestLight) bestLight = amt;
+              }
+            }
+            if (bestLight > 0.04) {
+              customColor = blendColorToward(cls, FIREFLY_LIGHT_RGB, bestLight);
+            }
+          }
+
+          // Oči v lese
+          if (eyeState.alpha > 0.02 && r === eyeState.spot.r) {
+            if (c === eyeState.spot.c || c === eyeState.spot.c + 2) {
+              const isLeft = c === eyeState.spot.c;
+              let pair;
+              if (eyeState.phase === "scared") {
+                const rapidBlinkClosed = Math.floor(eyeState.scaredElapsed / 0.11) % 2 === 1;
+                pair = rapidBlinkClosed ? ["-", "-"] : eyeState.scaredChars;
+              } else if (eyeState.phase === "blink") {
+                pair = eyeState.style.blink;
+              } else if (eyeState.phase === "open2") {
+                pair = eyeState.style.open2;
+              } else {
+                pair = eyeState.style.open1;
+              }
+              ch = isLeft ? pair[0] : pair[1];
+              cls = "eye";
+              alpha = eyeState.alpha;
+              drawOffsetX = eyeState.phase === "scared" ? Math.sin(eyeState.shakePhase) * 2.2 : 0;
+              customColor = eyeState.phase === "scared" ? "#fff4a3" : eyeState.style.color;
+              customShadow = 5;
+            }
+          }
+
+          // Lístky při vyplašení očí
+          const lpCell = leafPuffMap[cellIdx];
+          if (lpCell) {
+            ch = lpCell.ch;
+            cls = lpCell.cls;
+            alpha = Math.min(1, lpCell.life * 1.15);
+            drawOffsetX = 0;
+            customColor = "";
+            customShadow = -1;
+          }
+
+          if (inFireY && c >= FIRE_COL0 && c < FIRE_COL0 + FIRE_W) {
+            const fx = c - FIRE_COL0;
+            const hv = heat[fy * FIRE_W + fx];
+            if (hv >= 0.27) {
+              heatToCell(hv, r, c);
+              ch = cellOut.ch;
+              cls = cellOut.cls;
+              alpha = 1.0;
+              drawOffsetX = 0;
+              customColor = "";
+              customShadow = -1;
+            } else if (hv >= 0.17) {
+              const hash = ((r * 19 + c * 37 + Math.floor(simTime * 8)) & 3);
+              if (ch === " " || hash !== 0) {
+                heatToCell(hv, r, c);
+                ch = cellOut.ch;
+                cls = cellOut.cls;
+                alpha = 0.95;
+                drawOffsetX = 0;
+                customColor = "";
+                customShadow = -1;
+              }
+            } else if (hv >= 0.05) {
+              const hash = ((r * 23 + c * 13 + Math.floor(simTime * 6)) & 3);
+              if (ch === " " || hash !== 3) {
+                heatToCell(hv, r, c);
+                ch = cellOut.ch;
+                cls = cellOut.cls;
+                alpha = hv >= 0.11 ? 0.84 : 0.66;
+                drawOffsetX = 0;
+                customColor = "";
+                customShadow = -1;
+              }
+            }
+          } else if (r === 32 && c >= 49 && c <= 58) {
+            const hv = heat[(FIRE_H - 1) * FIRE_W + (c - FIRE_COL0)];
+            if (hv > 0.72 && ((r * 13 + c * 7 + Math.floor(simTime * 10)) % 3 === 0)) {
+              cls = hv > 0.85 ? "fy" : "fo";
+              customColor = "";
+            }
+          }
+
+          const spCh = sparkGridCh[cellIdx];
+          let isSpark = false;
+          if (spCh && (ch === " " || cls === "fk1" || cls === "fk2" || cls === "fk3" || sparkGridBright[cellIdx])) {
+            ch = spCh;
+            cls = sparkGridCls[cellIdx];
+            alpha = 1.0;
+            drawOffsetX = 0;
+            customColor = "";
+            customShadow = -1;
+            isSpark = true;
+          }
+
+          const ffCell = fireflyMap[cellIdx];
+          if (ffCell && !isSpark) {
+            ch = ffCell.ch;
+            cls = ffCell.cls;
+            alpha = ffCell.alpha;
+            drawOffsetX = 0;
+            customColor = "";
+            customShadow = 6;
+          }
+
+          if (ch === " " || cls === ".") continue;
+
+          const color = customColor || PALETTE[cls] || PALETTE.s;
+          let shadowMode = customShadow >= 0 ? customShadow : 0;
+          if (customShadow < 0) {
+            if (cls === "fh") shadowMode = 3;
+            else if (cls === "fy") shadowMode = 2;
+            else if (cls === "fo" || (isSpark && cls === "fr")) shadowMode = 1;
+            else if (starGlint) shadowMode = 4;
+          }
+
+          if (shadowMode !== lastShadow) {
+            if (shadowMode === 3) {
+              sceneCtx.shadowColor = "rgba(255, 225, 130, 0.82)";
+              sceneCtx.shadowBlur = glowBlurFH * (1 + pokeBoost * 0.35);
+            } else if (shadowMode === 2) {
+              sceneCtx.shadowColor = "rgba(255, 175, 65, 0.60)";
+              sceneCtx.shadowBlur = glowBlurFY * (1 + pokeBoost * 0.30);
+            } else if (shadowMode === 1) {
+              sceneCtx.shadowColor = "rgba(255, 115, 35, 0.45)";
+              sceneCtx.shadowBlur = glowBlurFO * (1 + pokeBoost * 0.25);
+            } else if (shadowMode === 4) {
+              sceneCtx.shadowColor = "rgba(220, 235, 255, 0.75)";
+              sceneCtx.shadowBlur = glowBlurStar;
+            } else if (shadowMode === 5) {
+              sceneCtx.shadowColor = "rgba(255, 224, 102, 0.96)";
+              sceneCtx.shadowBlur = Math.max(7, cellH * (0.95 + (eyeState.phase === "scared" ? eyeState.scaredGlow * 0.35 : 0)));
+            } else if (shadowMode === 6) {
+              sceneCtx.shadowColor = "rgba(213, 245, 110, 0.85)";
+              sceneCtx.shadowBlur = Math.max(4, cellH * 0.50);
+            } else {
+              sceneCtx.shadowBlur = 0;
+            }
+            lastShadow = shadowMode;
+          }
+
+          if (alpha !== lastAlpha) {
+            sceneCtx.globalAlpha = alpha;
+            lastAlpha = alpha;
+          }
+
+          if (color !== lastColor) {
+            sceneCtx.fillStyle = color;
+            lastColor = color;
+          }
+
+          sceneCtx.fillText(ch, (c + 0.5) * cellW + drawOffsetX, py);
+        }
+      }
+      sceneCtx.globalAlpha = 1.0;
+      sceneCtx.shadowBlur = 0;
+    }
+
+    function fillRadialHole3(x, y, radius, a0, t1, a1, a2) {
+      const g = lightCtx.createRadialGradient(x, y, 0, x, y, radius);
+      g.addColorStop(0, "rgba(0,0,0," + a0.toFixed(3) + ")");
+      g.addColorStop(t1, "rgba(0,0,0," + a1.toFixed(3) + ")");
+      g.addColorStop(1, "rgba(0,0,0," + a2.toFixed(3) + ")");
+      lightCtx.fillStyle = g;
+      lightCtx.beginPath();
+      lightCtx.arc(x, y, radius, 0, Math.PI * 2);
+      lightCtx.fill();
+    }
+
+    function fillRadialHole4(x, y, radius, a0, t1, a1, t2, a2, a3) {
+      const g = lightCtx.createRadialGradient(x, y, 0, x, y, radius);
+      g.addColorStop(0, "rgba(0,0,0," + a0.toFixed(3) + ")");
+      g.addColorStop(t1, "rgba(0,0,0," + a1.toFixed(3) + ")");
+      g.addColorStop(t2, "rgba(0,0,0," + a2.toFixed(3) + ")");
+      g.addColorStop(1, "rgba(0,0,0," + a3.toFixed(3) + ")");
+      lightCtx.fillStyle = g;
+      lightCtx.beginPath();
+      lightCtx.arc(x, y, radius, 0, Math.PI * 2);
+      lightCtx.fill();
+    }
+
+    function renderLighting() {
+      lightCtx.clearRect(0, 0, viewW, viewH);
+
+      const fastFlicker =
+        0.075 * Math.sin(animTimeSec * 7.8) +
+        0.055 * Math.sin(animTimeSec * 14.3 + 0.9) +
+        0.035 * Math.sin(animTimeSec * 23.1);
+      const liveEnergy = clamp(
+        lightIntensity + fastFlicker + (currentAvgHeat - 0.55) * 0.32 + pokeBoost * 0.35,
+        0.62,
+        1.78
+      );
+
+      const fireX = sceneLeft + frameW * (54.2 / COLS) + currentWind * 16;
+      const fireY = sceneTop + frameH * (28.5 / ROWS);
+      const moonX = sceneLeft + frameW * (72.5 / COLS);
+      const moonY = sceneTop + frameH * (2.8 / ROWS);
+      const moonR = frameW * 0.24;
+      const fireRadius = frameW * (0.21 + 0.10 * liveEnergy);
+      const fireMidAlpha = clamp(0.68 + 0.18 * liveEnergy, 0.68, 0.96);
+
+      const lanternX = sceneLeft + frameW * ((LANTERN_COL + 0.5) / COLS) + lastLanternSway;
+      const lanternY = sceneTop + frameH * ((LANTERN_ROW + 0.5) / ROWS);
+      const lanternR = frameW * 0.115 * (0.94 + 0.08 * lastLanternFlicker);
+
+      const hasEyes = eyeState.alpha > 0.02;
+      const eyeBoost = eyeState.phase === "scared" ? eyeState.scaredGlow : 0;
+      const eyeX = sceneLeft + frameW * ((eyeState.spot.c + 1.5) / COLS);
+      const eyeY = sceneTop + frameH * ((eyeState.spot.r + 0.5) / ROWS);
+      const eyeR = frameW * (0.052 + eyeBoost * 0.038);
+
+      // 1. Vrstva noční tmy v barvě CONFIG.backgroundColor
+      lightCtx.globalCompositeOperation = "source-over";
+      lightCtx.fillStyle = "rgba(" + BG_R + "," + BG_G + "," + BG_B + ",0.96)";
+      lightCtx.fillRect(0, 0, viewW, viewH);
+
+      // 2. Prosvícení scény: lesní šero, měsíční svit, teplý kužel ohně, lucerna, oči, světlušky + baterka
+      lightCtx.globalCompositeOperation = "destination-out";
+
+      lightCtx.fillStyle = "rgba(0,0,0,0.72)";
+      lightCtx.fillRect(sceneLeft, sceneTop, frameW, frameH);
+
+      fillRadialHole3(moonX, moonY, moonR, 0.88, 0.52, 0.42, 0);
+      fillRadialHole4(fireX, fireY, fireRadius, 0.99, 0.36, fireMidAlpha, 0.70, fireMidAlpha * 0.46, 0);
+      fillRadialHole3(lanternX, lanternY, lanternR, 0.94, 0.45, 0.56, 0);
+
+      if (hasEyes) {
+        const ea = clamp((0.72 + eyeBoost * 0.26) * eyeState.alpha, 0, 0.98);
+        fillRadialHole3(eyeX, eyeY, eyeR, ea, 0.48, ea * 0.48, 0);
+      }
+
+      for (const ff of fireflies) {
+        if (ff.glow < 0.14) continue;
+        const ffx = sceneLeft + frameW * ((ff.c + 0.5) / COLS);
+        const ffy = sceneTop + frameH * ((ff.r + 0.5) / ROWS);
+        const ffr = frameW * (0.028 + ff.glow * 0.018);
+        const ffa = clamp(0.68 * ff.glow, 0, 0.85);
+        fillRadialHole3(ffx, ffy, ffr, ffa, 0.50, ffa * 0.42, 0);
+      }
+
+      const hasFlashlight = CONFIG.flashlightEnabled && flashlightAlpha > 0.002;
+      let beamR = 0;
+      if (hasFlashlight) {
+        const pulse =
+          1 +
+          Math.sin(animTimeSec * 2.1) * 0.032 +
+          Math.sin(animTimeSec * 5.7) * 0.018 +
+          Math.sin(animTimeSec * 13.1) * 0.009;
+        beamR = clamp(CONFIG.flashlightRadius, 60, 500) * pulse;
+
+        lightCtx.save();
+        lightCtx.translate(beamX, beamY);
+        lightCtx.rotate(-0.18);
+        lightCtx.scale(1.06, 0.94);
+        fillRadialHole4(0, 0, beamR, flashlightAlpha, 0.32, 0.85 * flashlightAlpha, 0.66, 0.40 * flashlightAlpha, 0);
+        lightCtx.restore();
+
+        const lobeX = beamX + Math.cos(animTimeSec * 0.95) * 10;
+        const lobeY = beamY + Math.sin(animTimeSec * 0.72) * 10;
+        lightCtx.save();
+        lightCtx.translate(lobeX, lobeY);
+        lightCtx.rotate(-0.4 + Math.cos(animTimeSec * 0.55) * 0.14);
+        lightCtx.scale(0.92, 1.08);
+        fillRadialHole3(0, 0, beamR * 0.92, 0.58 * flashlightAlpha, 0.5, 0.32 * flashlightAlpha, 0);
+        lightCtx.restore();
+
+        fillRadialHole3(beamX, beamY, beamR * 0.46, 0.96 * flashlightAlpha, 0.55, 0.65 * flashlightAlpha, 0);
+      }
+
+      // 3. Barevný nádech světla (měsíční svit, teplá záře táboráku, nádech baterky)
+      lightCtx.globalCompositeOperation = "source-over";
+
+      const gMoon = lightCtx.createRadialGradient(moonX, moonY, 2, moonX, moonY, moonR * 1.15);
+      gMoon.addColorStop(0, "rgba(180,210,240,0.10)");
+      gMoon.addColorStop(0.55, "rgba(150,185,225,0.04)");
+      gMoon.addColorStop(1, "rgba(150,185,225,0)");
+      lightCtx.fillStyle = gMoon;
+      lightCtx.beginPath();
+      lightCtx.arc(moonX, moonY, moonR * 1.15, 0, Math.PI * 2);
+      lightCtx.fill();
+
+      const glowR = fireRadius * 0.96;
+      const warmA0 = Math.min(0.48, 0.18 + 0.16 * liveEnergy);
+      const warmA1 = Math.min(0.26, 0.08 + 0.09 * liveEnergy);
+      const gWarm = lightCtx.createRadialGradient(fireX, fireY, 4, fireX, fireY, glowR);
+      gWarm.addColorStop(0, "rgba(255,152,58," + warmA0.toFixed(3) + ")");
+      gWarm.addColorStop(0.36, "rgba(235,110,32," + warmA1.toFixed(3) + ")");
+      gWarm.addColorStop(0.75, "rgba(185,72,18," + (warmA1 * 0.28).toFixed(3) + ")");
+      gWarm.addColorStop(1, "rgba(0,0,0,0)");
+      lightCtx.fillStyle = gWarm;
+      lightCtx.beginPath();
+      lightCtx.arc(fireX, fireY, glowR, 0, Math.PI * 2);
+      lightCtx.fill();
+
+      // Teplý nádech lucerny v přístřešku
+      const gLan = lightCtx.createRadialGradient(lanternX, lanternY, 2, lanternX, lanternY, lanternR);
+      gLan.addColorStop(0, "rgba(255,198,95," + (0.22 * lastLanternFlicker).toFixed(3) + ")");
+      gLan.addColorStop(0.5, "rgba(255,146,52," + (0.09 * lastLanternFlicker).toFixed(3) + ")");
+      gLan.addColorStop(1, "rgba(255,146,52,0)");
+      lightCtx.fillStyle = gLan;
+      lightCtx.beginPath();
+      lightCtx.arc(lanternX, lanternY, lanternR, 0, Math.PI * 2);
+      lightCtx.fill();
+
+      // Zlatavý nádech očí v lese
+      if (hasEyes) {
+        const gEye = lightCtx.createRadialGradient(eyeX, eyeY, 1, eyeX, eyeY, eyeR);
+        gEye.addColorStop(0, "rgba(255,224,112," + Math.min(0.42, (0.18 + eyeBoost * 0.20) * eyeState.alpha).toFixed(3) + ")");
+        gEye.addColorStop(0.5, "rgba(255,186,62," + Math.min(0.20, (0.07 + eyeBoost * 0.10) * eyeState.alpha).toFixed(3) + ")");
+        gEye.addColorStop(1, "rgba(255,186,62,0)");
+        lightCtx.fillStyle = gEye;
+        lightCtx.beginPath();
+        lightCtx.arc(eyeX, eyeY, eyeR, 0, Math.PI * 2);
+        lightCtx.fill();
+      }
+
+      // Jemný svit světlušek
+      for (const ff of fireflies) {
+        if (ff.glow < 0.14) continue;
+        const ffx = sceneLeft + frameW * ((ff.c + 0.5) / COLS);
+        const ffy = sceneTop + frameH * ((ff.r + 0.5) / ROWS);
+        const ffr = frameW * (0.028 + ff.glow * 0.018);
+        const gFf = lightCtx.createRadialGradient(ffx, ffy, 0, ffx, ffy, ffr);
+        gFf.addColorStop(0, "rgba(226,255,132," + (0.18 * ff.glow).toFixed(3) + ")");
+        gFf.addColorStop(0.55, "rgba(195,238,92," + (0.06 * ff.glow).toFixed(3) + ")");
+        gFf.addColorStop(1, "rgba(195,238,92,0)");
+        lightCtx.fillStyle = gFf;
+        lightCtx.beginPath();
+        lightCtx.arc(ffx, ffy, ffr, 0, Math.PI * 2);
+        lightCtx.fill();
+      }
+
+      if (hasFlashlight && beamR > 0) {
+        const beamTint = lightCtx.createRadialGradient(beamX, beamY, 0, beamX, beamY, beamR * 0.95);
+        beamTint.addColorStop(0, "rgba(255,240,205," + (0.08 * flashlightAlpha).toFixed(3) + ")");
+        beamTint.addColorStop(0.55, "rgba(255,232,185," + (0.04 * flashlightAlpha).toFixed(3) + ")");
+        beamTint.addColorStop(1, "rgba(255,232,185,0)");
+        lightCtx.fillStyle = beamTint;
+        lightCtx.beginPath();
+        lightCtx.arc(beamX, beamY, beamR * 0.95, 0, Math.PI * 2);
+        lightCtx.fill();
+      }
+    }
+
+    function warmUp() {
+      for (let i = 0; i < 36; i++) {
+        stepFireTick(ADVECTION_STEP);
+      }
+    }
+
+    // Listener ukládá souřadnice pro baterku a jemně odhání blízké světlušky
+    window.addEventListener("mousemove", (e) => {
+      targetX = e.clientX;
+      targetY = e.clientY;
+      lastMouseMoveAt = performance.now();
+      hasMouseMoved = true;
+
+      const cell = clientToCell(e.clientX, e.clientY);
+      if (cell) {
+        for (const ff of fireflies) {
+          const dist = Math.hypot(ff.c - cell.c, (ff.r - cell.r) * 1.8);
+          if (dist < 6.5 && dist > 0.1) {
+            ff.vx += ((ff.c - cell.c) / dist) * 0.45;
+            ff.vy += ((ff.r - cell.r) / dist) * 0.26;
+          }
+        }
+      }
+    }, { passive: true });
+
+    // Interakce kliknutím na ploše (Lively Wallpaper předává kliky na pozadí): oči v lese / rozhoření ohně
+    window.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      const cell = clientToCell(e.clientX, e.clientY);
+      if (!cell) return;
+      if (isInsideEyesHitbox(cell)) {
+        scareEyes();
+      } else if (isInsideFireRect(cell)) {
+        stokeFire();
+      }
+    });
+
+    function loop(now) {
+      if (document.hidden) {
+        rafId = 0;
+        return;
+      }
+      rafId = requestAnimationFrame(loop);
+
+      if (!lastLoopAt) {
+        lastLoopAt = now;
+        lastFireAt = now;
+        lastLightAt = now;
+        renderScene();
+        renderLighting();
+        return;
+      }
+
+      const mouseActiveWindow = CONFIG.flashlightEnabled && hasMouseMoved &&
+        (now - lastMouseMoveAt <= CONFIG.flashlightIdleMs);
+      const activeFlashlightBoost = mouseActiveWindow || (CONFIG.flashlightEnabled && flashlightAlpha > 0.002);
+
+      // Plynulé FPS při pohybu myši, v klidu šetříme baterii omezením na CONFIG.targetFps
+      const desiredLoopFps = activeFlashlightBoost ? 120 : clamp(CONFIG.targetFps, 1, 60);
+      const minLoopInterval = activeFlashlightBoost ? 0 : (1000 / desiredLoopFps);
+      if (minLoopInterval > 0 && (now - lastLoopAt) < minLoopInterval - 1) {
+        return;
+      }
+
+      const dtSec = Math.min(0.12, (now - lastLoopAt) / 1000);
+      lastLoopAt = now;
+      animTimeSec += dtSec;
+
+      // Baterka: setrvačnost a plynulé rozsvícení / zhasnutí po neaktivitě
+      if (CONFIG.flashlightEnabled) {
+        const follow = 1 - Math.exp(-dtSec * 14);
+        beamX += (targetX - beamX) * follow;
+        beamY += (targetY - beamY) * follow;
+
+        const targetAlpha = mouseActiveWindow ? 1 : 0;
+        if (targetAlpha > flashlightAlpha) {
+          flashlightAlpha = Math.min(1, flashlightAlpha + dtSec * 5.0);
+        } else if (targetAlpha < flashlightAlpha) {
+          flashlightAlpha = Math.max(0, flashlightAlpha - dtSec * 1.4);
+        }
+      } else {
+        flashlightAlpha = 0;
+      }
+
+      // Simulace a překreslení ASCII ohně odděleně na CONFIG.fireFps
+      const fireInterval = 1000 / clamp(CONFIG.fireFps, 1, 60);
+      const fireElapsedMs = now - lastFireAt;
+      if (fireElapsedMs >= fireInterval - 1) {
+        const fireDt = Math.min(0.25, fireElapsedMs / 1000);
+        lastFireAt = now;
+        advectionAcc += fireDt;
+        let ticks = 0;
+        while (advectionAcc >= ADVECTION_STEP && ticks < 3) {
+          stepFireTick(ADVECTION_STEP);
+          advectionAcc -= ADVECTION_STEP;
+          ticks++;
+        }
+        renderScene();
+      }
+
+      // Osvětlení se překresluje na nativní frekvenci během pohybu baterky, jinak podle fireFps
+      const lightInterval = activeFlashlightBoost ? 0 : fireInterval;
+      if (lightInterval === 0 || (now - lastLightAt) >= lightInterval - 1) {
+        lastLightAt = now;
+        renderLighting();
+      }
+    }
+
+    function handleVisibilityChange() {
+      if (document.hidden) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else {
+        lastLoopAt = 0;
+        lastFireAt = 0;
+        lastLightAt = 0;
+        advectionAcc = 0;
+        if (!rafId) {
+          rafId = requestAnimationFrame(loop);
+        }
+      }
+    }
+
+    window.addEventListener("resize", () => {
+      resize();
+      renderScene();
+      renderLighting();
+    });
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    resize();
+    warmUp();
+    renderScene();
+    renderLighting();
+    if (!document.hidden) {
+      rafId = requestAnimationFrame(loop);
+    }
+  })();
+  </script>
+</body>
+</html>

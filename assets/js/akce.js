@@ -3,7 +3,8 @@ import {
   collection, getDocs, query, orderBy
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
-  createElement, escapeHtml, formatDateRange, getTodayIso, getSchoolYear, getUniqueSchoolYears, sanitizeFilename, downloadImage
+  createElement, escapeHtml, formatDateRange, getTodayIso, getSchoolYear, getUniqueSchoolYears,
+  sanitizeFilename, downloadImage, isOfflineError
 } from "./utils.js";
 import {
   GOOGLE_CALENDAR_SUBSCRIBE_URL,
@@ -28,6 +29,8 @@ const DOWNLOAD_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 let eventsPromise = null;
 let highlightTimer = null;
 let selectPastSchoolYear = null;
+let retryEventsOnOnline = false;
+let retryNextEventOnOnline = false;
 
 function focusEventFromHash() {
   const rawHash = window.location.hash;
@@ -70,10 +73,16 @@ function focusEventFromHash() {
 
 function fetchEvents() {
   if (!eventsPromise) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return Promise.reject(new Error("client is offline"));
+    }
     const q = query(collection(db, getCollectionName("akce")), orderBy("dateStart", "asc"));
-    eventsPromise = getDocs(q).then((snap) =>
-      snap.docs.map((d) => ({ id: d.id, ...d.data() }))
-    );
+    eventsPromise = getDocs(q)
+      .then((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+      .catch((err) => {
+        eventsPromise = null;
+        throw err;
+      });
   }
   return eventsPromise;
 }
@@ -490,11 +499,17 @@ async function renderEvents() {
       })
     );
 
+    retryEventsOnOnline = false;
     focusEventFromHash();
   } catch (error) {
     console.error("Nepodařilo se načíst akce:", error);
+    const offline = isOfflineError(error);
+    retryEventsOnOnline = offline;
+    const msg = offline
+      ? "Akce se nepodařilo načíst – zkontrolujte prosím připojení k internetu."
+      : "Akce se nepodařilo načíst. Zkuste to prosím později.";
     container.replaceChildren(
-      createElement("p", "events-empty", "Akce se nepodařilo načíst. Zkuste to prosím později.")
+      createElement("p", "events-empty data-status is-error", msg)
     );
   }
 }
@@ -503,12 +518,14 @@ async function renderNextEvent() {
   const target = document.querySelector("[data-next-event]");
   if (!target) return;
 
+  target.classList.remove("is-error");
   try {
     const events = await fetchEvents();
     const today = getTodayIso();
     const visibleEvents = events.filter((ev) => !ev.hide);
     const nextEvent = visibleEvents.find((ev) => (ev.dateEnd || ev.dateStart) >= today);
 
+    retryNextEventOnOnline = false;
     if (!nextEvent) {
       target.textContent = "Další akce brzy doplníme.";
       return;
@@ -517,10 +534,20 @@ async function renderNextEvent() {
     target.innerHTML = `${escapeHtml(nextEvent.name)} <span class="next-event__sep">–</span> <span class="next-event__date">${formatDateRange(nextEvent.dateStart, nextEvent.dateEnd)}</span>`;
   } catch (error) {
     console.error("Nepodařilo se načíst nejbližší akci:", error);
+    const offline = isOfflineError(error);
+    retryNextEventOnOnline = offline;
+    target.classList.add("is-error");
+    target.textContent = offline
+      ? "Nejbližší akci nelze načíst – zkontrolujte prosím připojení k internetu."
+      : "Nejbližší akci se nepodařilo načíst. Zkuste to prosím později.";
   }
 }
 
 window.addEventListener("hashchange", focusEventFromHash);
+window.addEventListener("online", () => {
+  if (retryEventsOnOnline) renderEvents();
+  if (retryNextEventOnOnline) renderNextEvent();
+});
 
 renderEvents();
 renderNextEvent();

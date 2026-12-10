@@ -9,6 +9,26 @@ export function isValidEmail(email) {
   return EMAIL_RE.test(String(email || "").trim().toLowerCase());
 }
 
+export function isOfflineError(err) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+  const code = String(err?.code || "").toLowerCase();
+  if (
+    code === "unavailable" ||
+    code === "auth/network-request-failed" ||
+    code === "storage/retry-limit-exceeded"
+  ) {
+    return true;
+  }
+  const msg = String(err?.message || "").toLowerCase();
+  return (
+    msg.includes("client is offline") ||
+    msg.includes("network-request-failed") ||
+    msg.includes("failed to fetch") ||
+    msg.includes("networkerror") ||
+    msg.includes("load failed")
+  );
+}
+
 export function createElement(tag, className, text) {
   const element = document.createElement(tag);
   if (className) element.className = className;

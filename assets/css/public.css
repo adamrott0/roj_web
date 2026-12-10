@@ -268,6 +268,22 @@ body[data-page="404"].night-mode-active .menu-toggle {
   border-color: rgba(255, 255, 255, .2);
 }
 
+html:has(body[data-page="404"].night-mode-active),
+html.night-mode-preload:has(body[data-page="404"]) {
+  height: 100dvh;
+  overflow: hidden;
+}
+body[data-page="404"].night-mode-active,
+html.night-mode-preload body[data-page="404"] {
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+body[data-page="404"].night-mode-active [data-component="footer"],
+html.night-mode-preload body[data-page="404"] [data-component="footer"] {
+  display: none;
+}
+
 [data-page="404"] main {
   position: relative;
   width: 100%;
@@ -283,6 +299,8 @@ body[data-page="404"].night-mode-active .menu-toggle {
 }
 body[data-page="404"].night-mode-active main,
 html.night-mode-preload body[data-page="404"] main {
+  flex: 1 1 auto;
+  min-height: 0;
   height: calc(100dvh - var(--night-404-header-h, 4.1rem));
   padding: 0;
   background: radial-gradient(ellipse at 50% 68%, #1a1813 0%, #121311 66%, #0c0d0b 100%);
@@ -298,6 +316,8 @@ html.night-mode-preload body[data-page="404"] main {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
   transition: opacity .65s ease, visibility .65s ease;
 }
 body[data-page="404"].night-mode-active .error-night-stage,
@@ -305,9 +325,16 @@ html.night-mode-preload body[data-page="404"] .error-night-stage {
   opacity: 1;
   visibility: visible;
 }
+body[data-page="404"].night-mode-active .error-night-stage {
+  pointer-events: auto;
+  touch-action: none;
+}
+.error-night-stage.can-pan { cursor: grab; }
+.error-night-stage.is-panning { cursor: grabbing; }
 .error-night-frame {
   position: relative;
   flex: 0 0 auto;
+  will-change: transform;
   -webkit-mask-image:
     linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%),
     linear-gradient(to bottom, transparent 0%, #000 5%, #000 96%, transparent 100%);
@@ -316,6 +343,31 @@ html.night-mode-preload body[data-page="404"] .error-night-stage {
     linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%),
     linear-gradient(to bottom, transparent 0%, #000 5%, #000 96%, transparent 100%);
   mask-composite: intersect;
+}
+.error-night-stage.can-pan .error-night-frame {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 3%, #000 97%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 3%, #000 97%, transparent 100%);
+}
+.error-night-pan-hint {
+  position: fixed;
+  left: .85rem;
+  bottom: .85rem;
+  z-index: 26;
+  padding: .46rem .82rem;
+  border-radius: 999px;
+  background: rgba(12, 20, 16, .76);
+  border: 1px solid rgba(255, 224, 168, .28);
+  color: #f4ead6;
+  font-size: .8rem;
+  font-weight: 500;
+  letter-spacing: .02em;
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .35s ease;
+}
+.error-night-pan-hint.is-visible {
+  opacity: 1;
 }
 #night-404-canvas {
   display: block;

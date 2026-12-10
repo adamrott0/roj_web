@@ -2,7 +2,7 @@ import { db, getCollectionName } from "./firebase-config.js";
 import {
   collection, getDocs, query, orderBy
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { createElement } from "./utils.js";
+import { createElement, isOfflineError } from "./utils.js";
 import "./lightbox.js";
 
 function createLeaderCard(person) {
@@ -56,6 +56,8 @@ function createLeaderCard(person) {
   return card;
 }
 
+let retryLeadershipOnOnline = false;
+
 async function renderLeadership() {
   const container = document.querySelector("#vedeni-seznam");
   if (!container) return;
@@ -63,6 +65,9 @@ async function renderLeadership() {
   container.replaceChildren(createElement("p", "data-status", "Načítám vedoucí…"));
 
   try {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      throw new Error("client is offline");
+    }
     const q = query(collection(db, getCollectionName("vedeni")), orderBy("order", "asc"));
     const snapshot = await getDocs(q);
 
@@ -70,6 +75,7 @@ async function renderLeadership() {
       .map((d) => ({ id: d.id, ...d.data() }))
       .filter((person) => !person.hide);
 
+    retryLeadershipOnOnline = false;
     if (leaders.length > 0) {
       const grid = createElement("div", "leadership-grid");
       leaders.forEach((person) => grid.append(createLeaderCard(person)));
@@ -80,10 +86,19 @@ async function renderLeadership() {
     container.replaceChildren(createElement("p", "data-status", "Zatím zde nejsou žádní vedoucí."));
   } catch (err) {
     console.error("Nepodařilo se načíst vedení:", err);
+    const offline = isOfflineError(err);
+    retryLeadershipOnOnline = offline;
+    const msg = offline
+      ? "Seznam vedoucích se nepodařilo načíst – zkontrolujte prosím připojení k internetu."
+      : "Seznam vedoucích se nepodařilo načíst. Zkuste to prosím později.";
     container.replaceChildren(
-      createElement("p", "data-status is-error", "Seznam vedoucích se nepodařilo načíst. Zkuste to prosím později.")
+      createElement("p", "data-status is-error", msg)
     );
   }
 }
+
+window.addEventListener("online", () => {
+  if (retryLeadershipOnOnline) renderLeadership();
+});
 
 renderLeadership();

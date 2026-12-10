@@ -139,7 +139,7 @@ Administrace slouží vedoucím ke správě obsahu webu bez nutnosti upravovat H
 ## 4. Automatické kontroly a e-maily (Resend + Cloud)
 
 1. **Denní kontrola webu (`.github/workflows/kontrola-webu.yml` + `scripts/kontrola-webu.mjs`):**
-   - Spouští se každý den v `03:00 UTC` (5:00 letního / 4:00 zimního času) + ručně v GitHubu v záložce **Actions → Run workflow** (s možností zadat jinou URL).
+   - Spouští se každý den v `00:00 UTC` (1:00 zimního / 2:00 letního času) + ručně v GitHubu v záložce **Actions → Run workflow** (s možností zadat jinou URL).
    - Kontroluje všech 5 veřejných stránek na desktopu i mobilu, `404`, `robots.txt`, `sitemap.xml`, `site.webmanifest`, data z Firebase a přetékání layoutu. Screenshoty ukládá na 7 dní jako Artifact, při chybě či varování je rovnou přikládá k e-mailu a výsledek posledního běhu zapisuje do `admin/kontrola_webu`.
 2. **Denní hlídač chybějících lístečků (`functions/index.js` + `functions/hlidac-listecku.js`):**
    - Firebase Cloud Function v2 (`01:00 Europe/Prague`, region `europe-west1`).

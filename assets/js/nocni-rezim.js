@@ -533,16 +533,12 @@ export function initNightMode() {
     const idleR = lerp(24, 46, idleFlicker);
     const idleAlpha = (0.45 + 0.45 * idleFlicker) * (1 - fireHeat * 0.6) * fadeAlpha;
 
-    // Základní malé náhodné problikávání ohně před posvícením
-    ctx.save();
-    ctx.translate(firePos.x, firePos.y);
-    ctx.scale(0.88, 1.16);
-    drawRadialHole(ctx, 0, 0, idleR, [
+    // Základní malé náhodné problikávání ohně před posvícením (kulaté světlo)
+    drawRadialHole(ctx, firePos.x, firePos.y, idleR, [
       [0, idleAlpha],
       [0.5, idleAlpha * 0.55],
       [1, 0]
     ]);
-    ctx.restore();
 
     if (fireHeat <= 0.01) return idleR;
 
@@ -674,10 +670,11 @@ export function initNightMode() {
       0.075 * Math.sin(timeSec * 7.8) +
       0.055 * Math.sin(timeSec * 14.3 + 0.9) +
       0.035 * Math.sin(timeSec * 23.1);
+    const pokeBoost = state404.pokeBoost || 0;
     const liveEnergy = clamp(
-      state404.lightIntensity + fastFlicker + (state404.avgHeat - 0.55) * 0.32,
+      state404.lightIntensity + fastFlicker + (state404.avgHeat - 0.55) * 0.32 + pokeBoost * 0.35,
       0.62,
-      1.42
+      1.78
     );
 
     const sceneW = state404.sceneW || viewW;
@@ -696,15 +693,58 @@ export function initNightMode() {
       [1, 0]
     ]);
 
-    // 2. Výrazné, ale užší světlo od ohně — zůstává bezpečně uvnitř levého i pravého okraje obrázku
+    // 2. Výrazné světlo od ohně — při rozhoření kliknutím se rozšíří a zesílí
     const fireRadius = sceneW * (0.21 + 0.10 * liveEnergy);
-    const fireMidAlpha = clamp(0.68 + 0.18 * liveEnergy, 0.68, 0.92) * fadeAlpha;
+    const fireMidAlpha = clamp(0.68 + 0.18 * liveEnergy, 0.68, 0.96) * fadeAlpha;
     drawRadialHole(ctx, state404.x, state404.y, fireRadius, [
       [0, 0.99 * fadeAlpha],
       [0.36, fireMidAlpha],
-      [0.7, fireMidAlpha * 0.44],
+      [0.7, fireMidAlpha * 0.46],
       [1, 0]
     ]);
+
+    // 3. Lucerna v pravém přístřešku
+    let lanternGlow = null;
+    if (state404.lantern) {
+      const l = state404.lantern;
+      const lr = sceneW * 0.115 * (0.94 + 0.08 * l.flicker);
+      drawRadialHole(ctx, l.x, l.y, lr, [
+        [0, 0.94 * fadeAlpha],
+        [0.45, 0.56 * fadeAlpha],
+        [1, 0]
+      ]);
+      lanternGlow = { x: l.x, y: l.y, r: lr, flicker: l.flicker };
+    }
+
+    // 4. Oči v temném lese (plynule zesílí při vyplašení klikem a pak pozvolna zhasnou)
+    let eyesGlow = null;
+    if (state404.eyes && state404.eyes.alpha > 0.02) {
+      const e = state404.eyes;
+      const boost = e.scaredGlow || 0;
+      const er = sceneW * (0.052 + boost * 0.038);
+      const ea = clamp((0.72 + boost * 0.26) * e.alpha, 0, 0.98) * fadeAlpha;
+      drawRadialHole(ctx, e.x, e.y, er, [
+        [0, ea],
+        [0.48, ea * 0.48],
+        [1, 0]
+      ]);
+      eyesGlow = { x: e.x, y: e.y, r: er, alpha: e.alpha, boost };
+    }
+
+    // 5. Malá světýlka svítících světlušek po celé scéně
+    const fireflyGlows = [];
+    if (Array.isArray(state404.fireflies)) {
+      for (const ff of state404.fireflies) {
+        const fr = sceneW * (0.028 + ff.glow * 0.018);
+        const fa = clamp(0.68 * ff.glow, 0, 0.85) * fadeAlpha;
+        drawRadialHole(ctx, ff.x, ff.y, fr, [
+          [0, fa],
+          [0.5, fa * 0.42],
+          [1, 0]
+        ]);
+        fireflyGlows.push({ x: ff.x, y: ff.y, r: fr, glow: ff.glow });
+      }
+    }
 
     return {
       x: state404.x,
@@ -713,7 +753,10 @@ export function initNightMode() {
       moonY: state404.moonY,
       fireRadius,
       moonR,
-      liveEnergy
+      liveEnergy,
+      lanternGlow,
+      eyesGlow,
+      fireflyGlows
     };
   }
 
@@ -733,10 +776,10 @@ export function initNightMode() {
     ctx.arc(glow404.moonX, glow404.moonY, glow404.moonR * 1.15, 0, Math.PI * 2);
     ctx.fill();
 
-    // Výraznější, ale prostorově omezená teplá oranžová záře od ohně (nepřetéká za okraje obrázku)
+    // Výraznější teplá oranžová záře od ohně
     const glowR = glow404.fireRadius * 0.96;
-    const warmA0 = Math.min(0.42, 0.18 + 0.15 * glow404.liveEnergy) * fadeAlpha;
-    const warmA1 = Math.min(0.22, 0.08 + 0.08 * glow404.liveEnergy) * fadeAlpha;
+    const warmA0 = Math.min(0.48, 0.18 + 0.16 * glow404.liveEnergy) * fadeAlpha;
+    const warmA1 = Math.min(0.26, 0.08 + 0.09 * glow404.liveEnergy) * fadeAlpha;
     const gWarm = ctx.createRadialGradient(glow404.x, glow404.y, 4, glow404.x, glow404.y, glowR);
     gWarm.addColorStop(0, `rgba(255, 152, 58, ${warmA0})`);
     gWarm.addColorStop(0.36, `rgba(235, 110, 32, ${warmA1})`);
@@ -746,6 +789,46 @@ export function initNightMode() {
     ctx.beginPath();
     ctx.arc(glow404.x, glow404.y, glowR, 0, Math.PI * 2);
     ctx.fill();
+
+    // Teplý nádech lucerny v přístřešku
+    if (glow404.lanternGlow) {
+      const l = glow404.lanternGlow;
+      const gl = ctx.createRadialGradient(l.x, l.y, 2, l.x, l.y, l.r);
+      gl.addColorStop(0, `rgba(255, 198, 95, ${0.22 * l.flicker * fadeAlpha})`);
+      gl.addColorStop(0.5, `rgba(255, 146, 52, ${0.09 * l.flicker * fadeAlpha})`);
+      gl.addColorStop(1, "rgba(255, 146, 52, 0)");
+      ctx.fillStyle = gl;
+      ctx.beginPath();
+      ctx.arc(l.x, l.y, l.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Zlatavý nádech očí v lese (plynulé rozsvícení a zhasnutí při leknutí)
+    if (glow404.eyesGlow) {
+      const e = glow404.eyesGlow;
+      const ge = ctx.createRadialGradient(e.x, e.y, 1, e.x, e.y, e.r);
+      ge.addColorStop(0, `rgba(255, 224, 112, ${Math.min(0.42, (0.18 + e.boost * 0.20) * e.alpha) * fadeAlpha})`);
+      ge.addColorStop(0.5, `rgba(255, 186, 62, ${Math.min(0.20, (0.07 + e.boost * 0.10) * e.alpha) * fadeAlpha})`);
+      ge.addColorStop(1, "rgba(255, 186, 62, 0)");
+      ctx.fillStyle = ge;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Jemný žlutozelený svit světlušek
+    if (glow404.fireflyGlows.length) {
+      for (const ff of glow404.fireflyGlows) {
+        const gf = ctx.createRadialGradient(ff.x, ff.y, 0, ff.x, ff.y, ff.r);
+        gf.addColorStop(0, `rgba(226, 255, 132, ${0.18 * ff.glow * fadeAlpha})`);
+        gf.addColorStop(0.55, `rgba(195, 238, 92, ${0.06 * ff.glow * fadeAlpha})`);
+        gf.addColorStop(1, "rgba(195, 238, 92, 0)");
+        ctx.fillStyle = gf;
+        ctx.beginPath();
+        ctx.arc(ff.x, ff.y, ff.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 
   function renderCanvasScene(beamR, firePos, state404) {

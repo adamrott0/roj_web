@@ -245,7 +245,7 @@ function renderWebCheckLastRun(statusData) {
     weeklyLastRunEl.classList.toggle("is-warning", statusData.lastStatus === "warning");
     weeklyLastRunEl.hidden = false;
   } else {
-    weeklyLastRunEl.textContent = "Automatická kontrola zatím neproběhla (čeká na první ranní běh kolem 5:00).";
+    weeklyLastRunEl.textContent = "Automatická kontrola zatím neproběhla (čeká na první noční běh kolem 1:00).";
     weeklyLastRunEl.classList.remove("is-error", "is-warning");
     weeklyLastRunEl.hidden = false;
   }

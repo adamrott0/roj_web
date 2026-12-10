@@ -2,8 +2,8 @@ name: Denní kontrola webu
 
 on:
   schedule:
-    # Každý den v 03:00 UTC (05:00 letního / 04:00 zimního času)
-    - cron: "0 3 * * *"
+    # Každý den v 00:00 UTC (01:00 zimního / 02:00 letního času)
+    - cron: "0 0 * * *"
   workflow_dispatch:
     inputs:
       site_url:

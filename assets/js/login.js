@@ -5,7 +5,8 @@ import {
 import {
   collection, doc, getDoc, getDocs, writeBatch
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { state, updateUserBar } from "./admin/stav.js";
+import { state, updateUserBar, isCurrentUserSuperadmin } from "./admin/stav.js";
+import { isOfflineError } from "./utils.js";
 import { openModal, closeModal } from "./lightbox.js";
 import { initSharedModals, confirmAction } from "./admin/dialogy.js";
 import { safeDeleteStorageFile } from "./admin/obrazky.js";
@@ -60,6 +61,12 @@ function showAuthError(msg) {
   authError.hidden = false;
 }
 
+function syncTestingButtonsVisibility() {
+  const canUseTestTools = Boolean(isTesting && state.currentUser && isCurrentUserSuperadmin());
+  if (syncTestDataBtn) syncTestDataBtn.hidden = !canUseTestTools;
+  if (clearTestDataBtn) clearTestDataBtn.hidden = !canUseTestTools;
+}
+
 function switchTab(tabName) {
   const isAkce = tabName === "akce";
   const isVedeni = tabName === "vedeni";
@@ -107,6 +114,7 @@ initNotifications({
 initLogs();
 initAdmins({
   onAdminsChanged: () => {
+    syncTestingButtonsVisibility();
     refreshNotificationSuggestions();
     refreshNotificationPermissions();
     if (state.cachedEvents.length) renderEvents();
@@ -236,7 +244,7 @@ function openClearTestModal() {
 }
 
 clearTestDataBtn?.addEventListener("click", async () => {
-  if (!isTesting || !state.currentUser) return;
+  if (!isTesting || !state.currentUser || !isCurrentUserSuperadmin()) return;
 
   const selection = await openClearTestModal();
   if (!selection || (!selection.akce && !selection.vedeni)) return;
@@ -296,7 +304,7 @@ clearTestDataBtn?.addEventListener("click", async () => {
 });
 
 syncTestDataBtn?.addEventListener("click", async () => {
-  if (!isTesting || !state.currentUser) return;
+  if (!isTesting || !state.currentUser || !isCurrentUserSuperadmin()) return;
 
   const ok = await confirmAction(
     "Nakopírovat ostrá data do testu?",
@@ -345,46 +353,81 @@ syncTestDataBtn?.addEventListener("click", async () => {
   }
 });
 
-document.getElementById("login-btn")?.addEventListener("click", async () => {
-  if (authError) authError.hidden = true;
-  try {
-    await signInWithPopup(auth, provider);
-  } catch (err) {
-    showAuthError("Přihlášení se nezdařilo: " + err.message);
-  }
-});
+let retryAuthOnOnline = false;
 
-document.getElementById("logout-btn")?.addEventListener("click", () => signOut(auth));
-
-onAuthStateChanged(auth, async (user) => {
+async function handleAuthenticatedUser(user) {
   if (!user) {
+    retryAuthOnOnline = false;
     state.currentUser = null;
     if (loginView) loginView.hidden = false;
     if (adminView) adminView.hidden = true;
     if (userBar) userBar.hidden = true;
-    if (syncTestDataBtn) syncTestDataBtn.hidden = true;
-    if (clearTestDataBtn) clearTestDataBtn.hidden = true;
+    syncTestingButtonsVisibility();
     return;
   }
 
   // Ověření vůči Firestore Security Rules
   try {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      throw new Error("client is offline");
+    }
     await getDoc(doc(db, "admin", "access"));
-  } catch {
+  } catch (err) {
+    if (isOfflineError(err)) {
+      retryAuthOnOnline = true;
+      state.currentUser = null;
+      if (loginView) loginView.hidden = false;
+      if (adminView) adminView.hidden = true;
+      if (userBar) userBar.hidden = true;
+      syncTestingButtonsVisibility();
+      showAuthError("Nelze ověřit přístup do administrace – nemáš připojení k internetu. Po obnovení připojení se stránka načte automaticky.");
+      return;
+    }
+    retryAuthOnOnline = false;
     await signOut(auth);
     showAuthError(`Účet ${user.email} nemá oprávnění pro vstup do administrace.`);
     return;
   }
 
+  retryAuthOnOnline = false;
   state.currentUser = user;
   updateUserBar();
   if (authError) authError.hidden = true;
   if (loginView) loginView.hidden = true;
   if (adminView) adminView.hidden = false;
   if (userBar) userBar.hidden = false;
-  if (syncTestDataBtn) syncTestDataBtn.hidden = !isTesting;
-  if (clearTestDataBtn) clearTestDataBtn.hidden = !isTesting;
+  syncTestingButtonsVisibility();
 
   await Promise.all([loadAdmins(), loadNotifications()]);
+  syncTestingButtonsVisibility();
   await Promise.all([loadEvents(), loadLeaders()]);
+}
+
+document.getElementById("login-btn")?.addEventListener("click", async () => {
+  if (authError) authError.hidden = true;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    showAuthError("Nepodařilo se přihlásit – nemáš připojení k internetu. Zkontroluj připojení a zkus to znovu.");
+    return;
+  }
+  try {
+    await signInWithPopup(auth, provider);
+  } catch (err) {
+    if (isOfflineError(err)) {
+      showAuthError("Nepodařilo se přihlásit – nemáš připojení k internetu. Zkontroluj připojení a zkus to znovu.");
+    } else {
+      showAuthError("Přihlášení se nezdařilo: " + err.message);
+    }
+  }
+});
+
+document.getElementById("logout-btn")?.addEventListener("click", () => signOut(auth));
+
+window.addEventListener("online", () => {
+  if (retryAuthOnOnline && auth.currentUser) {
+    handleAuthenticatedUser(auth.currentUser);
+  }
+});
+
+onAuthStateChanged(auth, (user) => {
+  handleAuthenticatedUser(user);
 });
