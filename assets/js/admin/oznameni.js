@@ -255,10 +255,14 @@ function renderLastRunStatus(watchdogData) {
   if (!flyerLastRunEl) return;
   if (watchdogData && watchdogData.lastRunAt) {
     const when = formatTimestamp(watchdogData.lastRunAt);
-    const summary = watchdogData.lastSummary
-      || (watchdogData.lastStatus === "error" ? `Chyba: ${watchdogData.lastError || "neznámá"}` : "OK");
+    const isErr = watchdogData.lastStatus === "error";
+    const errDetail = isErr && watchdogData.lastError ? String(watchdogData.lastError).trim() : "";
+    let summary = watchdogData.lastSummary || (isErr ? "Chyba" : "OK");
+    if (errDetail && !summary.includes(errDetail)) {
+      summary = `${summary} (${errDetail})`;
+    }
     flyerLastRunEl.textContent = `Poslední automatická kontrola: ${when} · ${summary}`;
-    flyerLastRunEl.classList.toggle("is-error", watchdogData.lastStatus === "error");
+    flyerLastRunEl.classList.toggle("is-error", isErr);
     flyerLastRunEl.hidden = false;
   } else {
     flyerLastRunEl.textContent = "Automatická kontrola zatím neproběhla (čeká na první noční běh v 1:00).";

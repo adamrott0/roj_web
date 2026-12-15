@@ -16,8 +16,17 @@ export const ICAL_SUBSCRIBE_URL = `webcal://calendar.google.com/calendar/ical/${
 
 let toastTimer = null;
 
+function getEventsPageUrl() {
+  const { origin, hostname, pathname } = window.location;
+  if (hostname.includes("github.io")) {
+    const repoName = pathname.split("/")[1];
+    return `${origin}/${repoName}/akce/`;
+  }
+  return `${origin}/akce/`;
+}
+
 function getEventShareUrl(event) {
-  return `${window.location.origin}${window.location.pathname}#akce-${event.id}`;
+  return `${getEventsPageUrl()}#akce-${event.id}`;
 }
 
 function parseIsoParts(iso) {
@@ -56,11 +65,12 @@ function getCalendarDateBounds(event) {
 }
 
 function buildEventDescription(event) {
-  const lines = [];
-  if (event.mail) lines.push(`Kontakt e-mail: ${event.mail}`);
-  if (event.phone) lines.push(`Kontakt telefon: ${event.phone}`);
-  lines.push(`Podrobnosti: ${getEventShareUrl(event)}`);
-  return lines.join("\n");
+  const contacts = [event.mail, event.phone].filter(Boolean);
+  const url = getEventShareUrl(event);
+  if (contacts.length) {
+    return `Kontakt: ${contacts.join(", ")}; Podrobnosti: ${url}`;
+  }
+  return `Podrobnosti: ${url}`;
 }
 
 export function buildGoogleCalendarUrl(event) {
@@ -68,7 +78,7 @@ export function buildGoogleCalendarUrl(event) {
   if (!bounds) return "";
   const params = new URLSearchParams({
     action: "TEMPLATE",
-    text: event.name || "Akce Oddílu ROJ",
+    text: event.name || "Výprava Oddíl ROJ",
     dates: `${bounds.startCompact}/${bounds.endCompact}`,
     details: buildEventDescription(event)
   });
@@ -98,7 +108,7 @@ function buildVEventLines(event, stamp) {
     `DTSTAMP:${stamp}`,
     `DTSTART;VALUE=DATE:${bounds.startCompact}`,
     `DTEND;VALUE=DATE:${bounds.endCompact}`,
-    `SUMMARY:${escapeIcsText(event.name || "Akce Oddílu ROJ")}`,
+    `SUMMARY:${escapeIcsText(event.name || "Výprava Oddíl ROJ")}`,
     `DESCRIPTION:${escapeIcsText(buildEventDescription(event))}`,
     `URL:${shareUrl}`,
     "END:VEVENT"
@@ -178,15 +188,16 @@ async function copyTextToClipboard(text) {
 
 export async function shareEvent(event) {
   const url = getEventShareUrl(event);
+  const eventName = event.name || "Výprava Oddíl ROJ";
   const dateText = formatDateRange(event.dateStart, event.dateEnd);
   const shareText = dateText
-    ? `${event.name} (${dateText}) – Oddíl ROJ`
-    : `${event.name} – Oddíl ROJ`;
+    ? `ROJ ${eventName} ${dateText}`
+    : `ROJ ${eventName}`;
 
   if (typeof navigator.share === "function") {
     try {
       await navigator.share({
-        title: event.name || "Akce Oddílu ROJ",
+        title: eventName,
         text: shareText,
         url
       });

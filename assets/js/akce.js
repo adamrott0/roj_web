@@ -362,6 +362,27 @@ function createGroupSection({ title, defaultOpen = false, contentEl }) {
   return details;
 }
 
+function renderCalendarActions(container, upcoming = []) {
+  if (!container) return;
+  container.innerHTML = `
+    <a class="btn secondary btn-sm events-action-btn" href="${GOOGLE_CALENDAR_SUBSCRIBE_URL}" target="_blank" rel="noopener noreferrer">
+      ${GCAL_SVG} Přidat do Google Kalendáře
+    </a>
+    <a class="btn secondary btn-sm events-action-btn" href="${ICAL_SUBSCRIBE_URL}">
+      ${ICS_SVG} Odebírat přes iCal (Apple / Outlook)
+    </a>
+  `;
+  if (upcoming.length) {
+    const exportAllBtn = createElement("button", "btn secondary btn-sm events-action-btn");
+    exportAllBtn.type = "button";
+    exportAllBtn.innerHTML = `${ICS_SVG} Stáhnout nadcházející akce (.ics)`;
+    exportAllBtn.addEventListener("click", () => {
+      downloadIcsEvents(upcoming, "nadchazejici_akce_oddil_roj.ics");
+    });
+    container.append(exportAllBtn);
+  }
+}
+
 async function renderEvents() {
   const container = document.querySelector("#akce-seznam");
   if (!container) return;
@@ -383,7 +404,7 @@ async function renderEvents() {
     if (upcoming.length) {
       upcoming.forEach((ev) => upcomingList.append(createEventCard(ev)));
     } else {
-      upcomingList.append(createElement("p", "events-empty", "Momentálně nejsou žádné naplánované akce."));
+      upcomingList.append(createElement("p", "events-empty", "Další akce brzy doplníme."));
     }
     container.append(
       createGroupSection({
@@ -458,7 +479,7 @@ async function renderEvents() {
         pastWrap.append(filterBar);
       }
     } else {
-      pastList.append(createElement("p", "events-empty", "Žádné proběhlé akce v evidenci."));
+      pastList.append(createElement("p", "events-empty", "Seznam proběhlých akcí je prázdný."));
     }
     pastWrap.append(pastList);
     container.append(
@@ -473,24 +494,9 @@ async function renderEvents() {
     const calendarWrap = createElement("div", "calendar-section");
     calendarWrap.innerHTML = `
       <iframe src="https://calendar.google.com/calendar/embed?height=600&amp;wkst=2&amp;bgcolor=%23ffffff&amp;ctz=Europe%2FPrague&amp;src=Y19mZGEyNXVrMWxsNHQ3cmo5ODMyZGI0cmJvMEBncm91cC5jYWxlbmRhci5nb29nbGUuY29t&amp;color=%239E69AF" style="border: 0; width: 100%; height: 600px; border-radius: .5rem;" frameborder="0" scrolling="no" loading="lazy"></iframe>
-      <div class="calendar-actions">
-        <a class="btn secondary btn-sm events-action-btn" href="${GOOGLE_CALENDAR_SUBSCRIBE_URL}" target="_blank" rel="noopener noreferrer">
-          ${GCAL_SVG} Přidat do Google Kalendáře
-        </a>
-        <a class="btn secondary btn-sm events-action-btn" href="${ICAL_SUBSCRIBE_URL}">
-          ${ICS_SVG} Odebírat přes iCal (Apple / Outlook)
-        </a>
-      </div>
+      <div class="calendar-actions"></div>
     `;
-    if (upcoming.length) {
-      const exportAllBtn = createElement("button", "btn secondary btn-sm events-action-btn");
-      exportAllBtn.type = "button";
-      exportAllBtn.innerHTML = `${ICS_SVG} Stáhnout nadcházející akce (.ics)`;
-      exportAllBtn.addEventListener("click", () => {
-        downloadIcsEvents(upcoming, "nadchazejici_akce_oddil_roj.ics");
-      });
-      calendarWrap.querySelector(".calendar-actions")?.append(exportAllBtn);
-    }
+    renderCalendarActions(calendarWrap.querySelector(".calendar-actions"), upcoming);
     container.append(
       createGroupSection({
         title: "Kalendář akcí",
@@ -516,6 +522,8 @@ async function renderEvents() {
 
 async function renderNextEvent() {
   const target = document.querySelector("[data-next-event]");
+  const homeCalendarActions = document.querySelector("[data-calendar-actions]");
+  renderCalendarActions(homeCalendarActions, []);
   if (!target) return;
 
   target.classList.remove("is-error");
@@ -523,7 +531,10 @@ async function renderNextEvent() {
     const events = await fetchEvents();
     const today = getTodayIso();
     const visibleEvents = events.filter((ev) => !ev.hide);
-    const nextEvent = visibleEvents.find((ev) => (ev.dateEnd || ev.dateStart) >= today);
+    const upcoming = visibleEvents.filter((ev) => (ev.dateEnd || ev.dateStart) >= today);
+    const nextEvent = upcoming[0];
+
+    renderCalendarActions(homeCalendarActions, upcoming);
 
     retryNextEventOnOnline = false;
     if (!nextEvent) {
@@ -531,7 +542,7 @@ async function renderNextEvent() {
       return;
     }
 
-    target.innerHTML = `${escapeHtml(nextEvent.name)} <span class="next-event__sep">–</span> <span class="next-event__date">${formatDateRange(nextEvent.dateStart, nextEvent.dateEnd)}</span>`;
+    target.innerHTML = `${escapeHtml(nextEvent.name)} <span class="next-event__date">${formatDateRange(nextEvent.dateStart, nextEvent.dateEnd)}</span>`;
   } catch (error) {
     console.error("Nepodařilo se načíst nejbližší akci:", error);
     const offline = isOfflineError(error);

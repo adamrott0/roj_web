@@ -67,6 +67,26 @@ export function formatDaysRemainingCs(days) {
   return `za ${days} dní`;
 }
 
+function formatDaysCs(days) {
+  return `${days} ${days === 1 ? "den" : days <= 4 ? "dny" : "dní"}`;
+}
+
+function formatPragueDateTimeCs(date = new Date()) {
+  const parts = {};
+  for (const part of new Intl.DateTimeFormat("cs-CZ", {
+    timeZone: "Europe/Prague",
+    day: "numeric",
+    month: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(date)) {
+    if (part.type !== "literal") parts[part.type] = part.value;
+  }
+  return `${parts.day}. ${parts.month}. ${parts.year} ${parts.hour}:${parts.minute}`;
+}
+
 function normalizeConfig(data = {}) {
   const daysRaw = Number(data.missingFlyerDaysBefore);
   const urgentRaw = Number(data.missingFlyerUrgentDays);
@@ -93,7 +113,7 @@ function renderEventRowsHtml(items, badgeBg, badgeText) {
       <li style="margin:0 0 10px;padding:10px 12px;background:#ffffff;border:1px solid #e2dfd4;border-radius:6px;list-style:none;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between;">
           <strong style="font-size:15px;color:#1b2620;">${escapeHtml(ev.name || "Bez názvu")}</strong>
-          <span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:${badgeBg};color:${badgeText};">
+          <span style="display:inline-block;padding:2px 7px;border-radius:4px;font-size:12px;font-weight:600;white-space:nowrap;background:${badgeBg};color:${badgeText};">
             ${escapeHtml(formatDaysRemainingCs(ev.daysUntil))}
           </span>
         </div>
@@ -108,70 +128,67 @@ function formatEventCountCs(count) {
   return `${count} ${count === 1 ? "akce" : count <= 4 ? "akce" : "akcí"}`;
 }
 
-function buildReminderEmail({ todayIso, config, urgentNew, warningNew, alreadyNotified }) {
-  const isUrgent = urgentNew.length > 0;
+function buildReminderEmail({ now, config, urgentNew, warningNew, alreadyNotified }) {
+  const subject = "ROJ kontrola lístečků";
   const newCount = urgentNew.length + warningNew.length;
   const hasAnyMissing = newCount > 0 || alreadyNotified.length > 0;
 
-  let subject;
-  let headerBg;
-  if (isUrgent) {
-    subject = `🚨 Oddíl ROJ – URGENTNĚ chybí lísteček (${formatEventCountCs(newCount)})`;
-    headerBg = "#a3362f";
-  } else if (newCount > 0) {
-    subject = `⚠️ Oddíl ROJ – chybí lísteček u blížící se akce (${newCount})`;
-    headerBg = "#b86b15";
-  } else if (alreadyNotified.length > 0) {
-    subject = `⚠️ Oddíl ROJ – stále chybí lísteček (${formatEventCountCs(alreadyNotified.length)})`;
-    headerBg = "#b86b15";
-  } else {
-    subject = "✅ Oddíl ROJ – hlídač lístečků OK";
-    headerBg = "#2d5a3c";
-  }
+  let heading;
+  let accentColor;
+  let primaryListHtml = "";
+  let secondaryWarningHtml = "";
+  let existingSection = "";
 
-  const urgentSection = urgentNew.length > 0
-    ? `
-      <h3 style="color:#a3362f;margin:18px 0 8px;font-size:15px;">
-        🚨 Urgentní – poprvé v urgentním limitu (≤ ${config.missingFlyerUrgentDays} ${config.missingFlyerUrgentDays === 1 ? "den" : config.missingFlyerUrgentDays <= 4 ? "dny" : "dní"})
-      </h3>
-      <ul style="margin:0;padding:0;">
+  if (urgentNew.length > 0) {
+    accentColor = "#a3362f";
+    heading = `🚨 Nové akce bez lístečku blíže než ${formatDaysCs(config.missingFlyerUrgentDays)}`;
+    primaryListHtml = `
+      <ul style="margin:16px 0 0;padding:0;">
         ${renderEventRowsHtml(urgentNew, "#fde8e7", "#991b1b")}
       </ul>
-    `
-    : "";
-
-  const warningSection = warningNew.length > 0
-    ? `
-      <h3 style="color:#9a550c;margin:18px 0 8px;font-size:15px;">
-        ⚠️ Nově zachycené akce (≤ ${config.missingFlyerDaysBefore} dní předem)
-      </h3>
-      <ul style="margin:0;padding:0;">
+    `;
+    if (warningNew.length > 0) {
+      secondaryWarningHtml = `
+        <h3 style="color:#9a550c;margin:18px 0 8px;font-size:15px;">
+          ⚠️ Nové akce bez lístečku blíže než ${formatDaysCs(config.missingFlyerDaysBefore)}
+        </h3>
+        <ul style="margin:0;padding:0;">
+          ${renderEventRowsHtml(warningNew, "#fef3c7", "#92400e")}
+        </ul>
+      `;
+    }
+  } else if (warningNew.length > 0) {
+    accentColor = "#b86b15";
+    heading = `⚠️ Nové akce bez lístečku blíže než ${formatDaysCs(config.missingFlyerDaysBefore)}`;
+    primaryListHtml = `
+      <ul style="margin:16px 0 0;padding:0;">
         ${renderEventRowsHtml(warningNew, "#fef3c7", "#92400e")}
       </ul>
-    `
-    : "";
+    `;
+  } else if (alreadyNotified.length > 0) {
+    accentColor = "#b86b15";
+    heading = "⚠️ Blížící se akce bez lístečku (o těch už bylo dříve upozorněno)";
+    primaryListHtml = `
+      <ul style="margin:16px 0 0;padding:0;">
+        ${renderEventRowsHtml(alreadyNotified, "#fef3c7", "#92400e")}
+      </ul>
+    `;
+  } else {
+    accentColor = "#2d5a3c";
+    heading = `✅ Všechny akce blíže než ${formatDaysCs(config.missingFlyerDaysBefore)} mají lísteček`;
+  }
 
-  const existingSection = alreadyNotified.length > 0
-    ? `
-      ${newCount > 0 ? '<hr style="border:0;border-top:1px solid #d7d4c8;margin:20px 0 14px;">' : ""}
-      <h3 style="color:${newCount > 0 ? "#5c6860" : "#9a550c"};margin:${newCount > 0 ? "0" : "18px"} 0 8px;font-size:${newCount > 0 ? "14px" : "15px"};">
-        ${newCount > 0
-          ? "Ostatní blížící se akce stále bez lístečku (o těch už bylo dříve upozorněno)"
-          : "Blížící se akce stále bez lístečku (o těch už bylo dříve upozorněno)"}
+  if (newCount > 0 && alreadyNotified.length > 0) {
+    existingSection = `
+      <hr style="border:0;border-top:1px solid #d7d4c8;margin:20px 0 14px;">
+      <h3 style="color:#5c6860;margin:0 0 8px;font-size:14px;">
+        Ostatní blížící se akce bez lístečku (o těch už bylo dříve upozorněno)
       </h3>
       <ul style="margin:0;padding:0;">
-        ${renderEventRowsHtml(alreadyNotified, newCount > 0 ? "#ecebe4" : "#fef3c7", newCount > 0 ? "#49544d" : "#92400e")}
+        ${renderEventRowsHtml(alreadyNotified, "#ecebe4", "#49544d")}
       </ul>
-    `
-    : "";
-
-  const allOkSection = !hasAnyMissing
-    ? `
-      <p style="margin:18px 0 6px;font-size:14px;color:#1b2620;">
-        Všechny blížící se akce (do ${config.missingFlyerDaysBefore} ${config.missingFlyerDaysBefore === 1 ? "dne" : "dní"} předem) mají nahraný lísteček – není potřeba nic doplňovat.
-      </p>
-    `
-    : "";
+    `;
+  }
 
   const ctaLabel = hasAnyMissing
     ? "Otevřít administraci a doplnit lísteček →"
@@ -179,23 +196,19 @@ function buildReminderEmail({ todayIso, config, urgentNew, warningNew, alreadyNo
 
   const html = `
     <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1b2620;max-width:640px;line-height:1.5;background:#f5f4ee;padding:18px;border-radius:10px;">
-      <div style="background:${headerBg};color:#ffffff;padding:14px 18px;border-radius:8px;">
-        <h2 style="margin:0;font-size:18px;">${escapeHtml(subject)}</h2>
-        <p style="margin:4px 0 0;font-size:13px;opacity:.92;">Denní kontrola ostré databáze · ${escapeHtml(formatDateRangeCs(todayIso))}</p>
+      <div style="background:${accentColor};color:#ffffff;padding:14px 18px;border-radius:8px;">
+        <h2 style="margin:0;font-size:18px;">${escapeHtml(heading)}</h2>
+        <p style="margin:4px 0 0;font-size:13px;opacity:.92;">Kontrola databáze akcí (${escapeHtml(formatPragueDateTimeCs(now))})</p>
       </div>
 
-      ${urgentSection}
-      ${warningSection}
+      ${primaryListHtml}
+      ${secondaryWarningHtml}
       ${existingSection}
-      ${allOkSection}
 
-      <p style="margin:20px 0 12px;">
-        <a href="${ADMIN_URL}" style="display:inline-block;background:#1c3528;color:#ffffff;text-decoration:none;padding:9px 16px;border-radius:6px;font-weight:600;font-size:14px;">
+      <p style="margin:20px 0 0;">
+        <a href="${ADMIN_URL}" style="display:inline-block;background:${accentColor};color:#ffffff;text-decoration:none;padding:9px 16px;border-radius:6px;font-weight:600;font-size:14px;">
           ${ctaLabel}
         </a>
-      </p>
-      <p style="margin:0;font-size:12px;color:#5c6860;">
-        Nastavení dnů i příjemců najdeš v administraci v záložce Oznámení.
       </p>
     </div>
   `;
@@ -297,7 +310,7 @@ export async function runMissingFlyerCheck({
     }
 
     const { subject, html } = buildReminderEmail({
-      todayIso,
+      now,
       config,
       urgentNew,
       warningNew,

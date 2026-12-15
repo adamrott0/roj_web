@@ -591,7 +591,7 @@ async function buildAttachments(errors, warnings) {
   return attachments;
 }
 
-function buildEmailHtml({ subject, startedAt, techResults, matrixResults, errors, warnings }) {
+function buildEmailHtml({ heading, startedAt, techResults, matrixResults, errors, warnings }) {
   const czTime = new Intl.DateTimeFormat("cs-CZ", {
     dateStyle: "medium",
     timeStyle: "short",
@@ -635,7 +635,7 @@ function buildEmailHtml({ subject, startedAt, techResults, matrixResults, errors
   return `
     <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1b2620;max-width:680px;line-height:1.5;">
       <div style="background:${badgeBg};color:#fff;padding:14px 18px;border-radius:8px;">
-        <h2 style="margin:0;font-size:18px;">${escapeHtml(subject)}</h2>
+        <h2 style="margin:0;font-size:18px;">${escapeHtml(heading)}</h2>
         <p style="margin:4px 0 0;font-size:13px;opacity:.92;">${escapeHtml(SITE_URL)} · ${escapeHtml(czTime)} · spouštěč: ${escapeHtml(TRIGGER_EVENT)}</p>
       </div>
 
@@ -658,9 +658,6 @@ function buildEmailHtml({ subject, startedAt, techResults, matrixResults, errors
       <ul style="margin:.4rem 0 0 1.2rem;padding:0;font-size:14px;">${techHtml}</ul>
 
       ${runLinkHtml}
-      <p style="margin-top:20px;font-size:12px;color:#6c7870;">
-        Tento report lze nastavit v administraci webu (záložka Oznámení).
-      </p>
     </div>
   `;
 }
@@ -747,14 +744,15 @@ async function main() {
       await browser.close();
     }
 
-    const subject = errors.length > 0
-      ? `❌ Oddíl ROJ – CHYBA při kontrole webu (${errors.length})`
+    const subject = "ROJ kontrola webu";
+    const heading = errors.length > 0
+      ? `❌ Chyba při kontrole webu (${errors.length})`
       : warnings.length > 0
-        ? `⚠️ Oddíl ROJ – denní kontrola s varováními (${warnings.length})`
-        : "✅ Oddíl ROJ – denní kontrola OK";
+        ? `⚠️ Kontrola webu s varováními (${warnings.length})`
+        : "✅ Kontrola webu v pořádku";
 
     console.log("\n=== VÝSLEDEK KONTROLY ===");
-    console.log(subject);
+    console.log(heading);
     if (errors.length) console.log("Chyby:", errors);
     if (warnings.length) console.log("Varování:", warnings);
 
@@ -768,7 +766,7 @@ async function main() {
       const attachments = errors.length > 0 || warnings.length > 0
         ? await buildAttachments(errors, warnings)
         : [];
-      const html = buildEmailHtml({ subject, startedAt, techResults, matrixResults, errors, warnings });
+      const html = buildEmailHtml({ heading, startedAt, techResults, matrixResults, errors, warnings });
       try {
         await sendResendEmail({
           recipients: config.recipients,

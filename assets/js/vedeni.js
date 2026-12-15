@@ -9,14 +9,15 @@ function createLeaderCard(person) {
   const card = createElement("article", "leader-card");
 
   if (person.photoUrl) {
+    const photoAlt = person.name ? `Fotka ${person.name}` : "Fotka vedoucího";
     const image = createElement("img", "leader-card__photo");
     image.src = person.photoUrl;
-    image.alt = `Portrét: ${person.name || ""}`;
+    image.alt = photoAlt;
     image.loading = "lazy";
     image.style.cursor = "pointer";
     image.title = "Kliknutím zobrazíte fotku";
     image.dataset.previewImg = person.photoUrl;
-    image.dataset.previewAlt = `Portrét: ${person.name || ""}`;
+    image.dataset.previewAlt = photoAlt;
     card.append(image);
   } else {
     const placeholder = createElement("div", "leader-card__photo");
@@ -83,7 +84,7 @@ async function renderLeadership() {
       return;
     }
 
-    container.replaceChildren(createElement("p", "data-status", "Zatím zde nejsou žádní vedoucí."));
+    container.replaceChildren(createElement("p", "data-status", "Seznam vedoucích je zatím prázdný."));
   } catch (err) {
     console.error("Nepodařilo se načíst vedení:", err);
     const offline = isOfflineError(err);

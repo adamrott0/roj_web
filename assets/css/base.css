@@ -583,11 +583,22 @@ html.night-mode-preload::before {
 body.night-mode-active iframe {
   pointer-events: none;
 }
-.night-mode-exit {
+.night-mode-controls {
   position: fixed;
   right: 1rem;
   bottom: 1rem;
   z-index: 26;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: .5rem;
+  pointer-events: none;
+}
+.night-mode-controls > button {
+  pointer-events: auto;
+}
+.night-mode-exit,
+.night-vlci-back {
   display: inline-flex;
   align-items: center;
   gap: .4rem;
@@ -605,18 +616,21 @@ body.night-mode-active iframe {
   transition: background .18s ease, border-color .18s ease, transform .18s ease, opacity .25s ease;
 }
 .night-mode-exit:hover,
-.night-mode-exit:focus-visible {
+.night-mode-exit:focus-visible,
+.night-vlci-back:hover,
+.night-vlci-back:focus-visible {
   background: rgba(24, 38, 30, .9);
   border-color: rgba(255, 224, 168, .55);
   transform: translateY(-1px);
 }
-.night-mode-exit.is-fading {
+.night-mode-exit.is-fading,
+.night-vlci-back.is-fading {
   opacity: 0;
   pointer-events: none;
 }
 
 @media (max-width: 44rem) {
-  .night-mode-exit {
+  .night-mode-controls {
     right: .8rem;
     bottom: .8rem;
   }

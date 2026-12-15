@@ -1,6 +1,6 @@
 import { auth, isTesting } from "./firebase-config.js";
 import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { initNightMode } from "./nocni-rezim.js";
+import { initNightMode } from "./nocni-rezim.js?v=2";
 
 const host = window.location.hostname;
 const path = window.location.pathname;

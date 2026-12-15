@@ -40,7 +40,11 @@
     <img src="../assets/img/letni-tabor/hero.webp" width="1920" height="460" alt="" fetchpriority="high">
   </picture>
   <h1><strong>Letní tábor</strong></h1>
-</section><section class="content-section">
+</section>
+<div class="night-vlci-cta-wrap" id="night-vlci-cta-wrap" hidden>
+  <button type="button" class="night-vlci-cta" id="night-vlci-open">Podívat se do Vlčí</button>
+</div>
+<section class="content-section">
 
 	<h1>Už máte program na prázdniny? Nemáte?</h1>
 
@@ -100,6 +104,12 @@
 
 </section>
 </main>
+<div class="night-vlci-stage" id="night-vlci-stage" aria-hidden="true" hidden>
+  <div class="night-vlci-frame" id="night-vlci-frame">
+    <canvas id="night-vlci-canvas"></canvas>
+  </div>
+  <div class="night-vlci-pan-hint" id="night-vlci-pan-hint" aria-hidden="true">‹ Posun do stran ›</div>
+</div>
 	<div data-component="footer"></div>
   <script type="module" src="../assets/js/komponenty.js"></script>
 </body>

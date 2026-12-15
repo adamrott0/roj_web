@@ -1,5 +1,5 @@
-// Noční ASCII scéna táboráku ve Vlčí jámě pro stránku 404.
-// Načítá se dynamicky až při aktivaci tajného nočního režimu na 404.html.
+// Noční ASCII scéna táboráku ve Vlčí jámě pro sekci Letní tábor (/letni-tabor/).
+// Načítá se dynamicky až při otevření pohledu „Podívat se do Vlčí“ v nočním režimu.
 
 const COLS = 118;
 const ROWS = 38;
@@ -231,11 +231,11 @@ function blendWarmColor(cls, warmAmount) {
   return "rgb(" + r + "," + g + "," + b + ")";
 }
 
-export function createNight404Scene() {
-  const stageEl = document.getElementById("night-404-stage");
-  const frameEl = document.getElementById("night-404-frame");
-  const canvas = document.getElementById("night-404-canvas");
-  const panHintEl = document.getElementById("night-404-pan-hint");
+export function createNightVlciScene() {
+  const stageEl = document.getElementById("night-vlci-stage");
+  const frameEl = document.getElementById("night-vlci-frame");
+  const canvas = document.getElementById("night-vlci-canvas");
+  const panHintEl = document.getElementById("night-vlci-pan-hint");
   if (!stageEl || !frameEl || !canvas) return null;
 
   const ctx = canvas.getContext("2d");
@@ -368,18 +368,7 @@ export function createNight404Scene() {
     panX = Math.max(panMinX, Math.min(panMaxX, panX));
     frameEl.style.transform = "translate3d(" + panX.toFixed(1) + "px, 0, 0)";
   }
-
-  function syncHeaderHeightVar() {
-    const headerWrap = document.querySelector('[data-component="header"]');
-    if (!headerWrap) return;
-    const h = headerWrap.getBoundingClientRect().height;
-    if (h > 20) {
-      document.documentElement.style.setProperty("--night-404-header-h", Math.round(h) + "px");
-    }
-  }
-
   function resize() {
-    syncHeaderHeightVar();
     const rect = stageEl.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
 
@@ -392,7 +381,7 @@ export function createNight404Scene() {
     const availH = rect.height;
 
     if (availW / availH < 1.15) {
-      // Na mobilu fitnout na zbývající výšku pod headerem bez scrollu, zpočátku vycentrované na oheň + pan do stran
+      // Na mobilu fitnout na výšku celého viewportu bez scrollu, zpočátku vycentrované na oheň + pan do stran
       frameH = Math.max(240, availH - 8);
       frameW = frameH * SCENE_ASPECT;
       const overflowX = Math.max(0, (frameW - availW) / 2);
@@ -440,6 +429,9 @@ export function createNight404Scene() {
 
     cellW = frameW / COLS;
     cellH = frameH / ROWS;
+    if (warmedUp) {
+      render(performance.now());
+    }
   }
 
   function clientToCell(clientX, clientY) {
@@ -507,14 +499,15 @@ export function createNight404Scene() {
     }
   }
 
-  function isNight404Interactive() {
-    if (!document.body.classList.contains("night-mode-active")) return false;
-    if (document.body.classList.contains("menu-open") || document.body.classList.contains("menu-closing")) return false;
-    return true;
+  function isNightVlciInteractive() {
+    return (
+      document.body.classList.contains("night-mode-active") &&
+      document.body.classList.contains("night-vlci-open")
+    );
   }
 
   function onPointerDown(e) {
-    if (!isNight404Interactive()) return;
+    if (!isNightVlciInteractive()) return;
     if (e.button !== 0 && e.pointerType === "mouse") return;
     activePointerId = e.pointerId;
     dragStartX = e.clientX;
@@ -531,7 +524,7 @@ export function createNight404Scene() {
   }
 
   function onPointerMove(e) {
-    if (!isNight404Interactive()) return;
+    if (!isNightVlciInteractive()) return;
     const now = performance.now();
     const dtMs = Math.max(8, now - lastPointerTime);
     const dx = e.clientX - lastPointerX;
@@ -579,7 +572,7 @@ export function createNight404Scene() {
     }
     activePointerId = null;
 
-    if (wasTap && isNight404Interactive()) {
+    if (wasTap && isNightVlciInteractive()) {
       const cell = clientToCell(e.clientX, e.clientY);
       if (isInsideEyesHitbox(cell)) {
         scareEyes();

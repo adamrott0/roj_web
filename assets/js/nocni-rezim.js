@@ -122,15 +122,43 @@ function drawRadialHole(ctx, x, y, r, stops) {
   ctx.fill();
 }
 
-function createExitButton(onExit) {
-  const existing = document.getElementById("night-mode-exit");
-  if (existing) return existing;
+function createNightControls(onExit, onVlciBack) {
+  const existingControls = document.getElementById("night-mode-controls");
+  const existingExit = document.getElementById("night-mode-exit");
+  const existingBack = document.getElementById("night-vlci-back");
+  if (existingControls && existingExit) {
+    return {
+      controlsEl: existingControls,
+      exitBtn: existingExit,
+      vlciBackBtn: existingBack
+    };
+  }
 
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.id = "night-mode-exit";
-  btn.className = "night-mode-exit";
-  btn.innerHTML =
+  const controlsEl = document.createElement("div");
+  controlsEl.id = "night-mode-controls";
+  controlsEl.className = "night-mode-controls";
+
+  let vlciBackBtn = null;
+  if (typeof onVlciBack === "function") {
+    vlciBackBtn = document.createElement("button");
+    vlciBackBtn.type = "button";
+    vlciBackBtn.id = "night-vlci-back";
+    vlciBackBtn.className = "night-vlci-back";
+    vlciBackBtn.hidden = true;
+    vlciBackBtn.innerHTML =
+      '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<path d="m15 18-6-6 6-6"/>' +
+      "</svg>" +
+      "<span>Zpět</span>";
+    vlciBackBtn.addEventListener("click", onVlciBack);
+    controlsEl.append(vlciBackBtn);
+  }
+
+  const exitBtn = document.createElement("button");
+  exitBtn.type = "button";
+  exitBtn.id = "night-mode-exit";
+  exitBtn.className = "night-mode-exit";
+  exitBtn.innerHTML =
     '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
       '<circle cx="12" cy="12" r="4"/>' +
       '<path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/>' +
@@ -138,9 +166,11 @@ function createExitButton(onExit) {
       '<path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>' +
     "</svg>" +
     "<span>Rozsvítit</span>";
-  btn.addEventListener("click", onExit);
-  document.body.append(btn);
-  return btn;
+  exitBtn.addEventListener("click", onExit);
+  controlsEl.append(exitBtn);
+
+  document.body.append(controlsEl);
+  return { controlsEl, exitBtn, vlciBackBtn };
 }
 
 let controllerInitialized = false;
@@ -169,27 +199,45 @@ export function initNightMode() {
   let trigger = null;
 
   const isGallery = document.body.dataset.page === "gallery";
-  const is404 = document.body.dataset.page === "404";
+  const isCamp = document.body.dataset.page === "camp";
   const heroEl = isGallery ? document.querySelector(".hero") : null;
   const heroImg = heroEl ? heroEl.querySelector("img") : null;
 
-  let night404Scene = null;
-  let night404Loading = false;
+  const vlciCtaWrap = isCamp ? document.getElementById("night-vlci-cta-wrap") : null;
+  const vlciOpenBtn = isCamp ? document.getElementById("night-vlci-open") : null;
+  const vlciStageEl = isCamp ? document.getElementById("night-vlci-stage") : null;
 
-  function ensure404Scene() {
-    if (!is404 || night404Scene || night404Loading) return;
-    night404Loading = true;
-    import("./nocni-404.js")
+  let vlciOpen = false;
+  let nightVlciScene = null;
+  let nightVlciLoading = false;
+
+  function ensureVlciScene() {
+    if (!isCamp || !vlciOpen || nightVlciScene || nightVlciLoading) return;
+    nightVlciLoading = true;
+    import("./nocni-vlci.js")
       .then((mod) => {
-        night404Loading = false;
-        if (!active && fadeTarget === 0) return;
-        night404Scene = mod.createNight404Scene?.() || null;
-        night404Scene?.resize();
+        nightVlciLoading = false;
+        if (!active || !vlciOpen) return;
+        nightVlciScene = mod.createNightVlciScene?.() || null;
+        nightVlciScene?.resize();
+        if (nightVlciScene) {
+          nightVlciScene.render(performance.now());
+          requestAnimationFrame(() => {
+            if (active && vlciOpen) nightVlciScene?.resize();
+          });
+        }
       })
       .catch((err) => {
-        night404Loading = false;
-        console.error("Nepodařilo se načíst noční 404 scénu:", err);
+        nightVlciLoading = false;
+        console.error("Nepodařilo se načíst noční scénu Vlčí jámy:", err);
       });
+  }
+
+  function setPageShellInert(isInert) {
+    for (const sel of ['[data-component="header"]', "main", '[data-component="footer"]']) {
+      const el = document.querySelector(sel);
+      if (el) el.inert = isInert;
+    }
   }
 
   let active = false;
@@ -199,7 +247,9 @@ export function initNightMode() {
 
   let canvas = null;
   let ctx = null;
+  let controlsEl = null;
   let exitBtn = null;
+  let vlciBackBtn = null;
   let rafId = 0;
   let lastFrameAt = 0;
   let timeSec = 0;
@@ -253,7 +303,7 @@ export function initNightMode() {
   function resizeCanvas() {
     viewW = window.innerWidth;
     viewH = window.innerHeight;
-    if (is404) night404Scene?.resize();
+    if (isCamp && vlciOpen) nightVlciScene?.resize();
     if (!canvas || !ctx) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.max(1, Math.floor(viewW * dpr));
@@ -321,6 +371,10 @@ export function initNightMode() {
   function onKeyDown(event) {
     if (event.key !== "Escape" || !active) return;
     if (document.querySelector(".modal:not([hidden])")) return;
+    if (isCamp && vlciOpen) {
+      closeVlciScene({ restoreFocus: true });
+      return;
+    }
     deactivateNightMode();
   }
 
@@ -663,31 +717,31 @@ export function initNightMode() {
     }
   }
 
-  function render404FireCutout(state404) {
-    if (!state404 || !state404.visible) return null;
+  function renderVlciFireCutout(stateVlci) {
+    if (!stateVlci || !stateVlci.visible) return null;
 
     const fastFlicker =
       0.075 * Math.sin(timeSec * 7.8) +
       0.055 * Math.sin(timeSec * 14.3 + 0.9) +
       0.035 * Math.sin(timeSec * 23.1);
-    const pokeBoost = state404.pokeBoost || 0;
+    const pokeBoost = stateVlci.pokeBoost || 0;
     const liveEnergy = clamp(
-      state404.lightIntensity + fastFlicker + (state404.avgHeat - 0.55) * 0.32 + pokeBoost * 0.35,
+      stateVlci.lightIntensity + fastFlicker + (stateVlci.avgHeat - 0.55) * 0.32 + pokeBoost * 0.35,
       0.62,
       1.78
     );
 
-    const sceneW = state404.sceneW || viewW;
-    const sceneH = state404.sceneH || viewH;
+    const sceneW = stateVlci.sceneW || viewW;
+    const sceneH = stateVlci.sceneH || viewH;
 
     // 1. Rovnoměrné lehké noční šero přes CELÝ obdélník obrázku vč. všech 4 rohů
     //    (jemný fade-out na samotných okrajích obrázku dělá CSS mask-image)
     ctx.fillStyle = `rgba(0, 0, 0, ${0.72 * fadeAlpha})`;
-    ctx.fillRect(state404.sceneLeft, state404.sceneTop, sceneW, sceneH);
+    ctx.fillRect(stateVlci.sceneLeft, stateVlci.sceneTop, sceneW, sceneH);
 
     // Jemný kužel přímo kolem srpku měsíce a hvězd vpravo nahoře
     const moonR = sceneW * 0.24;
-    drawRadialHole(ctx, state404.moonX, state404.moonY, moonR, [
+    drawRadialHole(ctx, stateVlci.moonX, stateVlci.moonY, moonR, [
       [0, 0.88 * fadeAlpha],
       [0.52, 0.42 * fadeAlpha],
       [1, 0]
@@ -696,7 +750,7 @@ export function initNightMode() {
     // 2. Výrazné světlo od ohně — při rozhoření kliknutím se rozšíří a zesílí
     const fireRadius = sceneW * (0.21 + 0.10 * liveEnergy);
     const fireMidAlpha = clamp(0.68 + 0.18 * liveEnergy, 0.68, 0.96) * fadeAlpha;
-    drawRadialHole(ctx, state404.x, state404.y, fireRadius, [
+    drawRadialHole(ctx, stateVlci.x, stateVlci.y, fireRadius, [
       [0, 0.99 * fadeAlpha],
       [0.36, fireMidAlpha],
       [0.7, fireMidAlpha * 0.46],
@@ -705,8 +759,8 @@ export function initNightMode() {
 
     // 3. Lucerna v pravém přístřešku
     let lanternGlow = null;
-    if (state404.lantern) {
-      const l = state404.lantern;
+    if (stateVlci.lantern) {
+      const l = stateVlci.lantern;
       const lr = sceneW * 0.115 * (0.94 + 0.08 * l.flicker);
       drawRadialHole(ctx, l.x, l.y, lr, [
         [0, 0.94 * fadeAlpha],
@@ -718,8 +772,8 @@ export function initNightMode() {
 
     // 4. Oči v temném lese (plynule zesílí při vyplašení klikem a pak pozvolna zhasnou)
     let eyesGlow = null;
-    if (state404.eyes && state404.eyes.alpha > 0.02) {
-      const e = state404.eyes;
+    if (stateVlci.eyes && stateVlci.eyes.alpha > 0.02) {
+      const e = stateVlci.eyes;
       const boost = e.scaredGlow || 0;
       const er = sceneW * (0.052 + boost * 0.038);
       const ea = clamp((0.72 + boost * 0.26) * e.alpha, 0, 0.98) * fadeAlpha;
@@ -733,8 +787,8 @@ export function initNightMode() {
 
     // 5. Malá světýlka svítících světlušek po celé scéně
     const fireflyGlows = [];
-    if (Array.isArray(state404.fireflies)) {
-      for (const ff of state404.fireflies) {
+    if (Array.isArray(stateVlci.fireflies)) {
+      for (const ff of stateVlci.fireflies) {
         const fr = sceneW * (0.028 + ff.glow * 0.018);
         const fa = clamp(0.68 * ff.glow, 0, 0.85) * fadeAlpha;
         drawRadialHole(ctx, ff.x, ff.y, fr, [
@@ -747,10 +801,10 @@ export function initNightMode() {
     }
 
     return {
-      x: state404.x,
-      y: state404.y,
-      moonX: state404.moonX,
-      moonY: state404.moonY,
+      x: stateVlci.x,
+      y: stateVlci.y,
+      moonX: stateVlci.moonX,
+      moonY: stateVlci.moonY,
       fireRadius,
       moonR,
       liveEnergy,
@@ -760,39 +814,39 @@ export function initNightMode() {
     };
   }
 
-  function render404WarmTint(glow404) {
-    if (!glow404) return;
+  function renderVlciWarmTint(glowVlci) {
+    if (!glowVlci) return;
 
     // Chladný, velmi jemný měsíční svit kolem srpku měsíce
     const gMoon = ctx.createRadialGradient(
-      glow404.moonX, glow404.moonY, 2,
-      glow404.moonX, glow404.moonY, glow404.moonR * 1.15
+      glowVlci.moonX, glowVlci.moonY, 2,
+      glowVlci.moonX, glowVlci.moonY, glowVlci.moonR * 1.15
     );
     gMoon.addColorStop(0, `rgba(180, 210, 240, ${0.1 * fadeAlpha})`);
     gMoon.addColorStop(0.55, `rgba(150, 185, 225, ${0.04 * fadeAlpha})`);
     gMoon.addColorStop(1, "rgba(150, 185, 225, 0)");
     ctx.fillStyle = gMoon;
     ctx.beginPath();
-    ctx.arc(glow404.moonX, glow404.moonY, glow404.moonR * 1.15, 0, Math.PI * 2);
+    ctx.arc(glowVlci.moonX, glowVlci.moonY, glowVlci.moonR * 1.15, 0, Math.PI * 2);
     ctx.fill();
 
     // Výraznější teplá oranžová záře od ohně
-    const glowR = glow404.fireRadius * 0.96;
-    const warmA0 = Math.min(0.48, 0.18 + 0.16 * glow404.liveEnergy) * fadeAlpha;
-    const warmA1 = Math.min(0.26, 0.08 + 0.09 * glow404.liveEnergy) * fadeAlpha;
-    const gWarm = ctx.createRadialGradient(glow404.x, glow404.y, 4, glow404.x, glow404.y, glowR);
+    const glowR = glowVlci.fireRadius * 0.96;
+    const warmA0 = Math.min(0.48, 0.18 + 0.16 * glowVlci.liveEnergy) * fadeAlpha;
+    const warmA1 = Math.min(0.26, 0.08 + 0.09 * glowVlci.liveEnergy) * fadeAlpha;
+    const gWarm = ctx.createRadialGradient(glowVlci.x, glowVlci.y, 4, glowVlci.x, glowVlci.y, glowR);
     gWarm.addColorStop(0, `rgba(255, 152, 58, ${warmA0})`);
     gWarm.addColorStop(0.36, `rgba(235, 110, 32, ${warmA1})`);
     gWarm.addColorStop(0.75, `rgba(185, 72, 18, ${warmA1 * 0.28})`);
     gWarm.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = gWarm;
     ctx.beginPath();
-    ctx.arc(glow404.x, glow404.y, glowR, 0, Math.PI * 2);
+    ctx.arc(glowVlci.x, glowVlci.y, glowR, 0, Math.PI * 2);
     ctx.fill();
 
     // Teplý nádech lucerny v přístřešku
-    if (glow404.lanternGlow) {
-      const l = glow404.lanternGlow;
+    if (glowVlci.lanternGlow) {
+      const l = glowVlci.lanternGlow;
       const gl = ctx.createRadialGradient(l.x, l.y, 2, l.x, l.y, l.r);
       gl.addColorStop(0, `rgba(255, 198, 95, ${0.22 * l.flicker * fadeAlpha})`);
       gl.addColorStop(0.5, `rgba(255, 146, 52, ${0.09 * l.flicker * fadeAlpha})`);
@@ -804,8 +858,8 @@ export function initNightMode() {
     }
 
     // Zlatavý nádech očí v lese (plynulé rozsvícení a zhasnutí při leknutí)
-    if (glow404.eyesGlow) {
-      const e = glow404.eyesGlow;
+    if (glowVlci.eyesGlow) {
+      const e = glowVlci.eyesGlow;
       const ge = ctx.createRadialGradient(e.x, e.y, 1, e.x, e.y, e.r);
       ge.addColorStop(0, `rgba(255, 224, 112, ${Math.min(0.42, (0.18 + e.boost * 0.20) * e.alpha) * fadeAlpha})`);
       ge.addColorStop(0.5, `rgba(255, 186, 62, ${Math.min(0.20, (0.07 + e.boost * 0.10) * e.alpha) * fadeAlpha})`);
@@ -817,8 +871,8 @@ export function initNightMode() {
     }
 
     // Jemný žlutozelený svit světlušek
-    if (glow404.fireflyGlows.length) {
-      for (const ff of glow404.fireflyGlows) {
+    if (glowVlci.fireflyGlows.length) {
+      for (const ff of glowVlci.fireflyGlows) {
         const gf = ctx.createRadialGradient(ff.x, ff.y, 0, ff.x, ff.y, ff.r);
         gf.addColorStop(0, `rgba(226, 255, 132, ${0.18 * ff.glow * fadeAlpha})`);
         gf.addColorStop(0.55, `rgba(195, 238, 92, ${0.06 * ff.glow * fadeAlpha})`);
@@ -831,7 +885,7 @@ export function initNightMode() {
     }
   }
 
-  function renderCanvasScene(beamR, firePos, state404) {
+  function renderCanvasScene(beamR, firePos, stateVlci) {
     ctx.clearRect(0, 0, viewW, viewH);
 
     ctx.globalCompositeOperation = "source-over";
@@ -840,12 +894,12 @@ export function initNightMode() {
     ctx.globalCompositeOperation = "destination-out";
     renderFlashlightCutout(beamR);
     const fireR = isGallery ? renderBonfireCutout(firePos, beamR) : 0;
-    const glow404 = is404 ? render404FireCutout(state404) : null;
+    const glowVlci = isCamp && vlciOpen ? renderVlciFireCutout(stateVlci) : null;
     if (sparks.length) renderSparksCutout();
 
     ctx.globalCompositeOperation = "source-over";
     renderWarmTintLayer(beamR, firePos, fireR);
-    if (glow404) render404WarmTint(glow404);
+    if (glowVlci) renderVlciWarmTint(glowVlci);
   }
 
   function frame(now) {
@@ -869,12 +923,14 @@ export function initNightMode() {
       burstRemaining = 0;
       fireHeat = 0;
       morseSmooth = 0;
-      night404Scene?.clear();
+      nightVlciScene?.clear();
       canvas.remove();
       canvas = null;
       ctx = null;
-      exitBtn?.remove();
+      controlsEl?.remove();
+      controlsEl = null;
       exitBtn = null;
+      vlciBackBtn = null;
       detachRuntimeListeners();
       return;
     }
@@ -927,15 +983,56 @@ export function initNightMode() {
       }
     }
 
-    let state404 = null;
-    if (is404 && night404Scene) {
-      night404Scene.update(now);
-      state404 = night404Scene.getLightingState(viewW, viewH);
+    let stateVlci = null;
+    if (isCamp && vlciOpen && nightVlciScene) {
+      nightVlciScene.update(now);
+      stateVlci = nightVlciScene.getLightingState(viewW, viewH);
     }
 
-    renderCanvasScene(beamR, firePos, state404);
+    renderCanvasScene(beamR, firePos, stateVlci);
 
     rafId = requestAnimationFrame(frame);
+  }
+
+  function openVlciScene() {
+    if (!isCamp || !active || vlciOpen || !vlciStageEl) return;
+    vlciOpen = true;
+    if (vlciCtaWrap) vlciCtaWrap.hidden = true;
+    vlciStageEl.hidden = false;
+    vlciStageEl.setAttribute("aria-hidden", "false");
+    if (vlciBackBtn) vlciBackBtn.hidden = false;
+    document.body.classList.add("night-vlci-open");
+    setPageShellInert(true);
+
+    ensureVlciScene();
+    if (nightVlciScene) {
+      nightVlciScene.resize();
+      nightVlciScene.render(performance.now());
+      requestAnimationFrame(() => {
+        if (active && vlciOpen) nightVlciScene?.resize();
+      });
+    }
+  }
+
+  function closeVlciScene({ restoreFocus = false } = {}) {
+    if (!vlciOpen) return;
+    vlciOpen = false;
+    document.body.classList.remove("night-vlci-open");
+    setPageShellInert(false);
+    if (vlciBackBtn) vlciBackBtn.hidden = true;
+    if (vlciStageEl) {
+      vlciStageEl.hidden = true;
+      vlciStageEl.setAttribute("aria-hidden", "true");
+    }
+    nightVlciScene?.clear();
+    if (active && vlciCtaWrap) {
+      vlciCtaWrap.hidden = false;
+      if (restoreFocus) vlciOpenBtn?.focus();
+    }
+  }
+
+  if (isCamp && vlciOpenBtn) {
+    vlciOpenBtn.addEventListener("click", openVlciScene);
   }
 
   function activateNightMode(instant = false) {
@@ -965,19 +1062,27 @@ export function initNightMode() {
       attachRuntimeListeners();
     }
 
-    exitBtn = createExitButton(deactivateNightMode);
-    exitBtn.classList.remove("is-fading");
-    if (is404) {
-      ensure404Scene();
-      night404Scene?.resize();
+    const controls = createNightControls(
+      deactivateNightMode,
+      isCamp ? () => closeVlciScene({ restoreFocus: true }) : null
+    );
+    controlsEl = controls.controlsEl;
+    exitBtn = controls.exitBtn;
+    vlciBackBtn = controls.vlciBackBtn;
+    exitBtn?.classList.remove("is-fading");
+    vlciBackBtn?.classList.remove("is-fading");
+    if (vlciBackBtn) vlciBackBtn.hidden = !vlciOpen;
+    if (isCamp && vlciCtaWrap && !vlciOpen) {
+      vlciCtaWrap.hidden = false;
     }
+
     fadeTarget = 1;
     if (instant) {
       fadeAlpha = 1;
       const beamR = clamp(Math.min(viewW, viewH) * 0.24, 130, 210);
       const firePos = isGallery ? getBonfireViewportPos(heroEl, heroImg, viewW, viewH) : { visible: false, x: 0, y: 0 };
-      const state404 = is404 && night404Scene ? night404Scene.getLightingState(viewW, viewH) : null;
-      renderCanvasScene(beamR, firePos, state404);
+      const stateVlci = isCamp && vlciOpen && nightVlciScene ? nightVlciScene.getLightingState(viewW, viewH) : null;
+      renderCanvasScene(beamR, firePos, stateVlci);
     }
     document.documentElement.classList.remove("night-mode-preload");
 
@@ -989,6 +1094,8 @@ export function initNightMode() {
 
   function deactivateNightMode() {
     if (!active) return;
+    closeVlciScene();
+    if (vlciCtaWrap) vlciCtaWrap.hidden = true;
     active = false;
     clearTriggerProgress();
     writeNightStorage(false);
@@ -997,10 +1104,11 @@ export function initNightMode() {
     syncTriggerState();
     fadeTarget = 0;
     exitBtn?.classList.add("is-fading");
+    vlciBackBtn?.classList.add("is-fading");
   }
 
   function bindFooterTrigger() {
-    if (is404) night404Scene?.resize();
+    if (isCamp && vlciOpen) nightVlciScene?.resize();
     trigger = document.getElementById("footer-night-trigger");
     if (!trigger) return;
     syncTriggerState();

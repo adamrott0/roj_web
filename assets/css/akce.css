@@ -258,21 +258,6 @@ details.events-group[open]:not(.is-closing) .events-group__icon {
 .events-group__content {
   margin-top: 1.25rem;
 }
-.calendar-section iframe {
-  margin: 0 auto;
-}
-.calendar-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: .55rem;
-  margin-top: .95rem;
-  margin-bottom: 0;
-}
-.events-action-btn {
-  gap: .4rem;
-}
 
 @media (max-width: 44rem) {
   .event-card__body { display: block; padding: .7rem .8rem; }
