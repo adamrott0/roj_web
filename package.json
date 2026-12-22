@@ -1,0 +1,10 @@
+{
+  "name": "oddil-roj-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Webové stránky oddílu ROJ",
+  "scripts": {
+    "check:site": "node scripts/kontrola-webu.mjs"
+  }
+}

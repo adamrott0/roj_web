@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stránka nenalezena | Oddíl ROJ</title>
+  <meta name="robots" content="noindex, nofollow">
+  <script>
+    (function() {
+      var isGh = location.hostname.endsWith('github.io');
+      var seg = location.pathname.split('/')[1] || '';
+      var base = isGh && seg ? '/' + encodeURIComponent(seg) + '/' : '/';
+      var el = document.createElement('base');
+      el.href = base;
+      document.head.appendChild(el);
+    })();
+  </script>
+  <meta name="theme-color" content="#000000">
+  <link rel="icon" type="image/png" href="assets/img/shared/logo.png?v=1">
+  <link rel="apple-touch-icon" href="assets/img/shared/icon-192.png">
+  <link rel="manifest" href="site.webmanifest">
+  <script>try{if(sessionStorage.getItem("roj_night_mode")==="1")document.documentElement.classList.add("night-mode-preload");}catch{}</script>
+  <link rel="stylesheet" href="assets/css/base.css">
+  <link rel="stylesheet" href="assets/css/public.css">
+</head>
+<body data-page="404">
+  <div data-component="header"></div>
+  <main>
+    <section class="error-page" aria-labelledby="error-page-title">
+      <p class="error-page__code">404</p>
+      <h1 id="error-page-title" class="error-page__title">Tuhle stránku jsme nenašli</h1>
+      <p class="error-page__text">
+        Vypadá to, že stránka byla přesunutá, smazaná, nebo je v adrese malý překlep.
+      </p>
+      <a href="./" class="btn error-page__cta">Zpět na hlavní stránku</a>
+
+      <nav class="error-page__nav" aria-label="Rychlý rozcestník">
+        <div class="error-page__links">
+          <a href="akce/" class="error-page__pill">Akce</a>
+          <a href="letni-tabor/" class="error-page__pill">Letní tábor</a>
+          <a href="kontakt/" class="error-page__pill">Vedení a kontakt</a>
+          <a href="fotogalerie/" class="error-page__pill">Fotogalerie</a>
+        </div>
+      </nav>
+    </section>
+  </main>
+  <div data-component="footer"></div>
+
+  <script type="module" src="assets/js/komponenty.js"></script>
+</body>
+</html>
