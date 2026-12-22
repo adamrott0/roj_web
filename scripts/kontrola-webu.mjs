@@ -116,11 +116,46 @@ async function getFirestoreAuth(errors, warnings) {
   return { accessToken, projectId: sa.project_id };
 }
 
+async function loadAdminEmails(firestoreAuth, warnings) {
+  const emails = [];
+  let pageToken = "";
+  try {
+    do {
+      const url = new URL(
+        `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firestoreAuth.projectId)}/databases/(default)/documents/admins`
+      );
+      url.searchParams.set("pageSize", "200");
+      if (pageToken) url.searchParams.set("pageToken", pageToken);
+
+      const res = await fetch(url.toString(), {
+        headers: { Authorization: `Bearer ${firestoreAuth.accessToken}` }
+      });
+      if (!res.ok) {
+        throw new Error(`Firestore REST admins vrátil HTTP ${res.status}`);
+      }
+      const json = await res.json();
+      const docs = Array.isArray(json.documents) ? json.documents : [];
+      for (const d of docs) {
+        const docId = typeof d.name === "string" ? d.name.split("/").pop() : "";
+        emails.push(d.fields?.email?.stringValue || docId);
+      }
+      pageToken = json.nextPageToken || "";
+    } while (pageToken);
+  } catch (err) {
+    warnings.push({
+      scope: "Firebase nastavení",
+      message: `Nepodařilo se načíst e-maily správců (admins): ${err.message}`
+    });
+  }
+  return parseEmailList(emails);
+}
+
 async function loadNotificationConfig(firestoreAuth, errors, warnings) {
   const fallbackEmails = parseEmailList(FALLBACK_MAIL_TO);
   const config = {
     weeklyCheckEnabled: true,
     weeklyCheckMode: "always",
+    weeklyCheckSendToAllAdmins: false,
     recipients: fallbackEmails
   };
 
@@ -153,10 +188,16 @@ async function loadNotificationConfig(firestoreAuth, errors, warnings) {
     if (fields.weeklyCheckMode?.stringValue === "issues_only") {
       config.weeklyCheckMode = "issues_only";
     }
+    config.weeklyCheckSendToAllAdmins = fields.weeklyCheckSendToAllAdmins?.booleanValue === true;
 
     const firestoreEmails = parseFirestoreArray(fields.weeklyCheckEmails);
-    if (firestoreEmails.length > 0) {
-      config.recipients = firestoreEmails;
+    let resolvedEmails = firestoreEmails;
+    if (config.weeklyCheckSendToAllAdmins) {
+      const adminEmails = await loadAdminEmails(firestoreAuth, warnings);
+      resolvedEmails = parseEmailList([...adminEmails, ...firestoreEmails]);
+    }
+    if (resolvedEmails.length > 0) {
+      config.recipients = resolvedEmails;
     } else if (fallbackEmails.length > 0) {
       warnings.push({
         scope: "Firebase nastavení",
@@ -412,7 +453,10 @@ async function checkSinglePageViewport(browser, pageDef, viewport, allErrors, al
     if (msg.type() !== "error") return;
     const text = msg.text();
     const locUrl = msg.location()?.url || "";
-    if (text.includes("ERR_CONNECTION_RESET") && (locUrl.includes("rajce.") || text.includes("rajce."))) {
+    const isKnownRajceCloudBlock =
+      (text.includes("ERR_CONNECTION_RESET") || text.includes("ERR_BLOCKED_BY_RESPONSE.NotSameOrigin")) &&
+      (locUrl.includes("rajce.") || text.includes("rajce."));
+    if (isKnownRajceCloudBlock) {
       console.log(`[Info] ${scope}: ${text}`);
       return;
     }
@@ -429,8 +473,11 @@ async function checkSinglePageViewport(browser, pageDef, viewport, allErrors, al
     const url = req.url();
     const reason = req.failure()?.errorText || "neznámá chyba";
     if (reason === "net::ERR_ABORTED") return;
-    if (reason === "net::ERR_CONNECTION_RESET" && url.includes("rajce.")) {
-      console.log(`[Info] ${scope}: Rajče z cloudového runneru resetovalo spojení (${url})`);
+    if (
+      (reason === "net::ERR_CONNECTION_RESET" || reason === "net::ERR_BLOCKED_BY_RESPONSE.NotSameOrigin") &&
+      url.includes("rajce.")
+    ) {
+      console.log(`[Info] ${scope}: Rajče z cloudového runneru blokovalo požadavek (${reason}): ${url}`);
       return;
     }
     if (isThirdPartyUrl(url)) {
@@ -591,6 +638,19 @@ async function buildAttachments(errors, warnings) {
   return attachments;
 }
 
+function formatTriggerLabel(trigger) {
+  switch (trigger) {
+    case "schedule":
+      return "pravidelná denní kontrola";
+    case "workflow_run":
+      return "po nasazení do main";
+    case "workflow_dispatch":
+      return "ruční spuštění";
+    default:
+      return trigger || "neznámý";
+  }
+}
+
 function buildEmailHtml({ heading, startedAt, techResults, matrixResults, errors, warnings }) {
   const czTime = new Intl.DateTimeFormat("cs-CZ", {
     dateStyle: "medium",
@@ -636,7 +696,7 @@ function buildEmailHtml({ heading, startedAt, techResults, matrixResults, errors
     <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1b2620;max-width:680px;line-height:1.5;">
       <div style="background:${badgeBg};color:#fff;padding:14px 18px;border-radius:8px;">
         <h2 style="margin:0;font-size:18px;">${escapeHtml(heading)}</h2>
-        <p style="margin:4px 0 0;font-size:13px;opacity:.92;">${escapeHtml(SITE_URL)} · ${escapeHtml(czTime)} · spouštěč: ${escapeHtml(TRIGGER_EVENT)}</p>
+        <p style="margin:4px 0 0;font-size:13px;opacity:.92;">${escapeHtml(SITE_URL)} · ${escapeHtml(czTime)} · spouštěč: ${escapeHtml(formatTriggerLabel(TRIGGER_EVENT))}</p>
       </div>
 
       ${errors.length > 0 ? `<h3 style="color:#a3362f;margin:18px 0 6px;">Kritické chyby (${errors.length})</h3>${renderIssueList(errors, "")}` : ""}

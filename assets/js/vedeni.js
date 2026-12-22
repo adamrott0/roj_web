@@ -25,36 +25,60 @@ function createLeaderCard(person) {
     card.append(placeholder);
   }
 
-  if (person.name) {
-    const nameEl = createElement("h3", "leader-card__name", person.name);
-    nameEl.style.setProperty("--len", person.name.length);
-    card.append(nameEl);
+  const nameText = person.name || "";
+  const nameEl = createElement("h3", "leader-card__name", nameText);
+  if (nameText) {
+    nameEl.style.setProperty("--len", nameText.length);
+  } else {
+    nameEl.setAttribute("aria-hidden", "true");
   }
+  card.append(nameEl);
 
-  if (person.role) {
-    const roleEl = createElement("p", "leader-card__role", person.role);
-    roleEl.style.setProperty("--len", person.role.length);
-    card.append(roleEl);
+  const roleText = person.role || "";
+  const roleEl = createElement("p", "leader-card__role", roleText);
+  if (roleText) {
+    roleEl.style.setProperty("--len", roleText.length);
+  } else {
+    roleEl.setAttribute("aria-hidden", "true");
   }
+  card.append(roleEl);
 
-  if (person.mail) {
-    const p = createElement("p", "leader-card__contact leader-card__contact--mail");
-    const mail = createElement("a", "", person.mail);
-    mail.href = `mailto:${person.mail}`;
-    p.style.setProperty("--len", person.mail.length);
-    p.append(mail);
+  const contacts = [];
+  if (person.mail) contacts.push({ type: "mail", value: person.mail });
+  if (person.phone) contacts.push({ type: "phone", value: person.phone });
+
+  contacts.forEach((contact, idx) => {
+    const p = createElement("p", `leader-card__contact leader-card__contact--${contact.type}`);
+    p.dataset.slot = String(idx + 1);
+    const link = createElement("a", "", contact.value);
+    link.href = contact.type === "mail"
+      ? `mailto:${contact.value}`
+      : `tel:${contact.value.replace(/\s+/g, "")}`;
+    p.style.setProperty("--len", contact.value.length);
+    p.append(link);
     card.append(p);
-  }
-
-  if (person.phone) {
-    const p = createElement("p", "leader-card__contact leader-card__contact--phone");
-    const phone = createElement("a", "", person.phone);
-    phone.href = `tel:${person.phone.replace(/\s+/g, "")}`;
-    p.style.setProperty("--len", person.phone.length);
-    p.append(phone);
-    card.append(p);
-  }
+  });
   return card;
+}
+
+let leadershipResizeObserver = null;
+
+function fitLeaderGridTexts(grid) {
+  if (!grid) return;
+  const targets = grid.querySelectorAll(".leader-card__name, .leader-card__role, .leader-card__contact");
+  targets.forEach((el) => {
+    el.style.fontSize = "";
+  });
+  targets.forEach((el) => {
+    const content = el.firstElementChild || el;
+    const text = (content.textContent || "").trim();
+    if (!text || el.clientWidth <= 0) return;
+    if (el.scrollWidth > el.clientWidth + 1) {
+      const currentPx = parseFloat(window.getComputedStyle(el).fontSize) || 14;
+      const fittedPx = Math.max(9, Math.floor(currentPx * (el.clientWidth / el.scrollWidth) * 0.98 * 10) / 10);
+      el.style.fontSize = `${fittedPx}px`;
+    }
+  });
 }
 
 let retryLeadershipOnOnline = false;
@@ -77,10 +101,24 @@ async function renderLeadership() {
       .filter((person) => !person.hide);
 
     retryLeadershipOnOnline = false;
+    if (leadershipResizeObserver) {
+      leadershipResizeObserver.disconnect();
+      leadershipResizeObserver = null;
+    }
     if (leaders.length > 0) {
       const grid = createElement("div", "leadership-grid");
       leaders.forEach((person) => grid.append(createLeaderCard(person)));
       container.replaceChildren(grid);
+      fitLeaderGridTexts(grid);
+      if (document.fonts?.ready) {
+        document.fonts.ready.then(() => {
+          if (grid.isConnected) fitLeaderGridTexts(grid);
+        });
+      }
+      if (typeof ResizeObserver === "function") {
+        leadershipResizeObserver = new ResizeObserver(() => fitLeaderGridTexts(grid));
+        leadershipResizeObserver.observe(grid);
+      }
       return;
     }
 

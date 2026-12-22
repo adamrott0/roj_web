@@ -54,7 +54,7 @@ export function closeModal(modal) {
   openModalsCount = Math.max(0, openModalsCount - 1);
 
   if (modal.id === "image-modal") {
-    resetZoom(false);
+    resetLightboxState();
   }
 
   if (openModalsCount === 0) {
@@ -104,6 +104,7 @@ document.addEventListener("keydown", (e) => {
 // --- LIGHTBOX PRO OBRÁZKY (LÍSTEČKY, FOTKY VEDENÍ) ---
 let lightboxModalEl = null;
 let lightboxImgEl = null;
+let lightboxLoadToken = 0;
 
 // Stav zoomu a posunu
 let scale = 1;
@@ -154,6 +155,19 @@ function resetZoom(smooth = false) {
   activePointers.clear();
   prevPinchDist = 0;
   applyTransform(smooth);
+}
+
+function resetLightboxState() {
+  lightboxLoadToken++;
+  resetZoom(false);
+  lightboxModalEl?.classList.remove("is-loading");
+  if (lightboxImgEl) {
+    lightboxImgEl.classList.remove("is-loading");
+    lightboxImgEl.onload = null;
+    lightboxImgEl.onerror = null;
+    lightboxImgEl.removeAttribute("src");
+    lightboxImgEl.alt = "Náhled";
+  }
 }
 
 function onWheel(e) {
@@ -299,6 +313,7 @@ function ensureLightbox() {
       <button type="button" class="modal__close-btn modal__close-btn--floating" id="image-modal-close" aria-label="Zavřít náhled">
         ${CLOSE_SVG}
       </button>
+      <div class="modal__spinner" aria-hidden="true"></div>
       <div class="modal__panel">
         <img id="image-modal-img" class="modal__image" alt="Náhled">
       </div>
@@ -314,11 +329,22 @@ function ensureLightbox() {
         lightboxModalEl.prepend(existingClose);
       }
     }
+    if (!lightboxModalEl.querySelector(".modal__spinner")) {
+      const spinner = document.createElement("div");
+      spinner.className = "modal__spinner";
+      spinner.setAttribute("aria-hidden", "true");
+      const panel = lightboxModalEl.querySelector(".modal__panel");
+      if (panel) {
+        lightboxModalEl.insertBefore(spinner, panel);
+      } else {
+        lightboxModalEl.append(spinner);
+      }
+    }
   }
 
   lightboxImgEl = lightboxModalEl.querySelector("#image-modal-img");
   const closeBtn = lightboxModalEl.querySelector("#image-modal-close");
-  closeBtn?.addEventListener("click", () => closeLightbox());
+  closeBtn?.addEventListener("click", () => closeModal(lightboxModalEl));
 
   // Registrace gest pro zoomování a posun
   lightboxModalEl.addEventListener("wheel", onWheel, { passive: false });
@@ -340,21 +366,50 @@ function ensureLightbox() {
 export function openLightbox({ src, alt = "Náhled" }) {
   if (!src) return;
   const modal = ensureLightbox();
+  const token = ++lightboxLoadToken;
 
   resetZoom(false);
   if (lightboxImgEl) {
-    lightboxImgEl.src = src;
+    lightboxImgEl.onload = null;
+    lightboxImgEl.onerror = null;
+    lightboxImgEl.removeAttribute("src");
     lightboxImgEl.alt = alt;
+    modal.classList.add("is-loading");
+    lightboxImgEl.classList.add("is-loading");
+
+    const reveal = () => {
+      if (token !== lightboxLoadToken) return;
+      modal.classList.remove("is-loading");
+      lightboxImgEl?.classList.remove("is-loading");
+    };
+
+    lightboxImgEl.onload = () => {
+      if (!lightboxImgEl) return;
+      lightboxImgEl.onload = null;
+      lightboxImgEl.onerror = null;
+      if (typeof lightboxImgEl.decode === "function") {
+        lightboxImgEl.decode().catch(() => {}).finally(reveal);
+      } else {
+        reveal();
+      }
+    };
+    lightboxImgEl.onerror = () => {
+      if (!lightboxImgEl) return;
+      lightboxImgEl.onload = null;
+      lightboxImgEl.onerror = null;
+      reveal();
+    };
+
+    lightboxImgEl.src = src;
+
+    if (lightboxImgEl.complete && lightboxImgEl.naturalWidth > 0) {
+      lightboxImgEl.onload = null;
+      lightboxImgEl.onerror = null;
+      reveal();
+    }
   }
 
   openModal(modal);
-}
-
-function closeLightbox() {
-  if (!lightboxModalEl || lightboxModalEl.hidden) return;
-  resetZoom(false);
-  closeModal(lightboxModalEl);
-  if (lightboxImgEl) lightboxImgEl.removeAttribute("src");
 }
 
 // Delegovaný odposlech pro všechny prvky s atributem [data-preview-img]

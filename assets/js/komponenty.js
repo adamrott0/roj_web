@@ -1,6 +1,11 @@
 import { auth, isTesting } from "./firebase-config.js";
 import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { initNightMode } from "./nocni-rezim.js?v=2";
+import { openModal, closeModal } from "./lightbox.js";
+
+const FEEDBACK_EMAIL = "adam.rott@modrykruh.cz";
+const FEEDBACK_ISSUES_URL = "https://github.com/adamrott0/roj_web/issues/new";
+const CLOSE_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
 
 const host = window.location.hostname;
 const path = window.location.pathname;
@@ -148,6 +153,108 @@ function setupStickyHeader() {
   update();
 }
 
+function setupFeedbackModal() {
+  const trigger = document.getElementById("footer-feedback-btn");
+  if (!trigger || trigger.dataset.bound) return;
+  trigger.dataset.bound = "true";
+
+  let modal = null;
+  let mailtoLink = null;
+  let githubLink = null;
+  let copyBtn = null;
+  let copyResetTimer = null;
+
+  const ensureModal = () => {
+    if (modal) return modal;
+    modal = document.createElement("div");
+    modal.id = "feedback-modal";
+    modal.className = "modal";
+    modal.hidden = true;
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-labelledby", "feedback-modal-title");
+    modal.innerHTML = `
+      <div class="confirm-modal__card feedback-modal__card">
+        <div class="feedback-modal__header">
+          <h3 id="feedback-modal-title">Nahlásit chybu webu</h3>
+          <button type="button" class="modal__close-btn" id="feedback-modal-close" aria-label="Zavřít okno">
+            ${CLOSE_ICON_SVG}
+          </button>
+        </div>
+        <p class="feedback-modal__text">
+          Našli jste na webu chybu nebo máte nápad na zlepšení? Dejte nám vědět e-mailem nebo přes GitHub Issue.
+        </p>
+        <p class="feedback-modal__email">
+          E-mail: <strong>${FEEDBACK_EMAIL}</strong>
+        </p>
+        <div class="feedback-modal__actions">
+          <a class="btn" id="feedback-mailto-link" href="mailto:${FEEDBACK_EMAIL}">Napsat e-mail</a>
+          <button type="button" class="btn secondary" id="feedback-copy-email-btn">Zkopírovat e-mail</button>
+        </div>
+        <div class="feedback-modal__divider"><span>nebo</span></div>
+        <a class="btn secondary feedback-modal__github" id="feedback-github-link" href="${FEEDBACK_ISSUES_URL}" target="_blank" rel="noopener noreferrer">
+          Založit GitHub Issue ↗
+        </a>
+      </div>
+    `;
+    document.body.append(modal);
+
+    mailtoLink = modal.querySelector("#feedback-mailto-link");
+    githubLink = modal.querySelector("#feedback-github-link");
+    copyBtn = modal.querySelector("#feedback-copy-email-btn");
+
+    modal.querySelector("#feedback-modal-close")?.addEventListener("click", () => {
+      closeModal(modal);
+    });
+
+    copyBtn?.addEventListener("click", async () => {
+      let copied = false;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(FEEDBACK_EMAIL);
+          copied = true;
+        }
+      } catch {}
+
+      if (!copied) {
+        const helper = document.createElement("textarea");
+        helper.value = FEEDBACK_EMAIL;
+        helper.setAttribute("readonly", "");
+        helper.style.position = "fixed";
+        helper.style.opacity = "0";
+        document.body.append(helper);
+        helper.select();
+        try {
+          copied = document.execCommand("copy");
+        } catch {}
+        helper.remove();
+      }
+
+      clearTimeout(copyResetTimer);
+      copyBtn.textContent = copied ? "Zkopírováno ✓" : FEEDBACK_EMAIL;
+      copyResetTimer = setTimeout(() => {
+        if (copyBtn) copyBtn.textContent = "Zkopírovat e-mail";
+      }, 2000);
+    });
+
+    return modal;
+  };
+
+  trigger.addEventListener("click", () => {
+    const m = ensureModal();
+    const pageUrl = window.location.href;
+    const subject = "Chyba nebo poznámka k webu Oddíl ROJ";
+    const body = `Stránka: ${pageUrl}\n\nPopis chyby nebo poznámky:\n`;
+    if (mailtoLink) {
+      mailtoLink.href = `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    }
+    if (githubLink) {
+      githubLink.href = `${FEEDBACK_ISSUES_URL}?title=${encodeURIComponent("Chyba / poznámka k webu")}&body=${encodeURIComponent(`Stránka: ${pageUrl}\n\nPopis:\n`)}`;
+    }
+    openModal(m);
+  });
+}
+
 async function initializeComponents() {
   initNightMode();
   try {
@@ -167,6 +274,7 @@ async function initializeComponents() {
     document.body.classList.toggle("is-testing-mode", isTesting);
     setupNavigation();
     setupStickyHeader();
+    setupFeedbackModal();
     updateAuthUI(currentUser);
     initNightMode();
   } catch (error) {
