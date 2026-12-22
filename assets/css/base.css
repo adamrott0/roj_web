@@ -350,6 +350,30 @@ body.modal-open {
   will-change: transform;
   transform-origin: center center;
 }
+#image-modal .modal__image.is-loading {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+#image-modal .modal__spinner {
+  display: none;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin: -1.125rem 0 0 -1.125rem;
+  border: 3px solid rgba(255, 255, 255, .25);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 45;
+  opacity: 0;
+}
+#image-modal.is-loading .modal__spinner {
+  display: block;
+  animation: rojSpin .75s linear infinite, rojFadeIn .18s ease .12s forwards;
+}
 #image-modal .modal__close-btn--floating {
   position: fixed;
   top: 1rem;
@@ -476,6 +500,70 @@ body.modal-open {
 .footer-admin-link:hover {
   opacity: 1;
   color: var(--white) !important;
+}
+.footer-feedback-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.feedback-modal__card {
+  max-width: 28rem;
+}
+.feedback-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  margin-bottom: .75rem;
+  padding-bottom: .5rem;
+  border-bottom: 1px solid var(--line);
+}
+.feedback-modal__header h3 {
+  margin: 0;
+  color: var(--forest);
+  font-size: 1.2rem;
+}
+.feedback-modal__text {
+  margin: 0 0 .65rem;
+  color: var(--ink);
+  font-size: .95rem;
+  line-height: 1.5;
+}
+.feedback-modal__email {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+.feedback-modal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6rem;
+}
+.feedback-modal__actions .btn {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+.feedback-modal__divider {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  margin: .95rem 0;
+  color: var(--muted);
+  font-size: .82rem;
+}
+.feedback-modal__divider::before,
+.feedback-modal__divider::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--line);
+}
+.feedback-modal__github {
+  width: 100%;
+  justify-content: center;
 }
 .btn-logout {
   background: none;
@@ -673,4 +761,7 @@ body.night-mode-active iframe {
 @keyframes rojDropdownOut {
   from { opacity: 1; transform: translateY(0) scale(1); }
   to { opacity: 0; transform: translateY(-6px) scale(.96); }
+}
+@keyframes rojSpin {
+  to { transform: rotate(360deg); }
 }

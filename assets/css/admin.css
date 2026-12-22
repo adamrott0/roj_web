@@ -705,6 +705,46 @@
   background: var(--white);
   color: var(--ink);
 }
+.notification-toggle--sub {
+  font-size: .86rem;
+  font-weight: 500;
+  color: var(--ink);
+  margin: .05rem 0;
+}
+.email-chip--all-admins {
+  background: rgba(45, 90, 60, .12);
+  border-color: rgba(45, 90, 60, .28);
+  color: var(--forest);
+  padding: .24rem .65rem;
+}
+.admin-email-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: .35rem;
+  margin-top: .35rem;
+}
+.admin-email-suggestions__label {
+  font-size: .78rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.admin-email-suggestions__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  padding: .35rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: .35rem;
+  background: var(--paper);
+}
+.admin-email-suggestions__text {
+  font-size: .84rem;
+  font-weight: 400;
+  color: var(--ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .notifications-meta {
   margin-top: .9rem;
   font-size: .82rem;

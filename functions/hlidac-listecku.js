@@ -99,7 +99,8 @@ function normalizeConfig(data = {}) {
     missingFlyerMode: data.missingFlyerMode === "always" ? "always" : "issues_only",
     missingFlyerDaysBefore: daysBefore,
     missingFlyerUrgentDays: urgentDays,
-    missingFlyerEmails: parseEmailList(data.missingFlyerEmails)
+    missingFlyerEmails: parseEmailList(data.missingFlyerEmails),
+    missingFlyerSendToAllAdmins: data.missingFlyerSendToAllAdmins === true
   };
 }
 
@@ -297,7 +298,13 @@ export async function runMissingFlyerCheck({
   }
 
   const fallbackEmails = parseEmailList(fallbackMailTo);
-  const recipients = config.missingFlyerEmails.length > 0 ? config.missingFlyerEmails : fallbackEmails;
+  let resolvedEmails = config.missingFlyerEmails;
+  if (config.missingFlyerSendToAllAdmins) {
+    const adminsSnap = await db.collection("admins").get();
+    const adminEmails = adminsSnap.docs.map((d) => d.data()?.email || d.id);
+    resolvedEmails = parseEmailList([...adminEmails, ...config.missingFlyerEmails]);
+  }
+  const recipients = resolvedEmails.length > 0 ? resolvedEmails : fallbackEmails;
   const trimmedKey = String(resendApiKey || "").trim();
   const fromAddr = String(resendFrom || "Oddíl ROJ <web@oddil-roj.cz>").trim();
 

@@ -18,11 +18,13 @@ const DEFAULT_CONFIG = {
   weeklyCheckEnabled: true,
   weeklyCheckMode: "always",
   weeklyCheckEmails: [],
+  weeklyCheckSendToAllAdmins: false,
   missingFlyerEnabled: true,
   missingFlyerMode: "issues_only",
   missingFlyerDaysBefore: 10,
   missingFlyerUrgentDays: 3,
-  missingFlyerEmails: []
+  missingFlyerEmails: [],
+  missingFlyerSendToAllAdmins: false
 };
 
 const WEEKLY_MODE_LABELS = {
@@ -42,25 +44,28 @@ let notifyChangedCallback = null;
 
 let statusEl = null;
 let metaEl = null;
-let suggestionsEl = null;
 let weeklyLastRunEl = null;
 let flyerLastRunEl = null;
 let readonlyNoticeEl = null;
 
 let weeklyEnabledInput = null;
 let weeklyModeSelect = null;
+let weeklyAllAdminsInput = null;
 let weeklyChipsEl = null;
 let weeklyAddForm = null;
 let weeklyAddInput = null;
+let weeklyAdminSuggestionsEl = null;
 
 let flyerEnabledInput = null;
 let flyerModeSelect = null;
 let flyerDaysInput = null;
 let flyerUrgentDaysInput = null;
 let flyerErrorEl = null;
+let flyerAllAdminsInput = null;
 let flyerChipsEl = null;
 let flyerAddForm = null;
 let flyerAddInput = null;
+let flyerAdminSuggestionsEl = null;
 
 function normalizeEmailList(list) {
   if (!Array.isArray(list)) return [];
@@ -86,11 +91,13 @@ function normalizeConfig(data = {}) {
     weeklyCheckEnabled: data.weeklyCheckEnabled !== false,
     weeklyCheckMode: data.weeklyCheckMode === "issues_only" ? "issues_only" : "always",
     weeklyCheckEmails: normalizeEmailList(data.weeklyCheckEmails),
+    weeklyCheckSendToAllAdmins: data.weeklyCheckSendToAllAdmins === true,
     missingFlyerEnabled: data.missingFlyerEnabled !== false,
     missingFlyerMode: data.missingFlyerMode === "always" ? "always" : "issues_only",
     missingFlyerDaysBefore: daysBefore,
     missingFlyerUrgentDays: urgentDays > 0 && urgentDays >= daysBefore ? 0 : urgentDays,
     missingFlyerEmails: normalizeEmailList(data.missingFlyerEmails),
+    missingFlyerSendToAllAdmins: data.missingFlyerSendToAllAdmins === true,
     editedAt: data.editedAt || null,
     editedBy: data.editedBy || ""
   };
@@ -119,21 +126,52 @@ function showFlyerError(msg) {
   flyerErrorEl.hidden = false;
 }
 
-function renderEmailChips(container, emails, listKey, emptyText, canEdit) {
+function getUniqueAdminEntries() {
+  const byEmail = new Map();
+  state.cachedAdmins.forEach((adm) => {
+    const email = String(adm.email || adm.id || "").trim().toLowerCase();
+    if (!isValidEmail(email)) return;
+    const name = String(adm.name || "").trim();
+    if (!byEmail.has(email) || (!byEmail.get(email).name && name)) {
+      byEmail.set(email, { email, name });
+    }
+  });
+  return Array.from(byEmail.values());
+}
+
+function formatAdminOptionLabel(entry) {
+  return entry.name ? `${entry.name} (${entry.email})` : entry.email;
+}
+
+function renderEmailChips(container, emails, listKey, emptyText, canEdit, sendToAllAdmins = false) {
   if (!container) return;
-  if (!emails.length) {
+  const parts = [];
+
+  if (sendToAllAdmins) {
+    const existingSet = new Set(emails);
+    const additionalAdminCount = getUniqueAdminEntries()
+      .filter((entry) => !existingSet.has(entry.email))
+      .length;
+    parts.push(`<span class="email-chip email-chip--all-admins" title="Počet dalších správců mimo ručně uvedený seznam">Všichni správci stránek (${additionalAdminCount})</span>`);
+  }
+
+  emails.forEach((email) => {
+    parts.push(`
+      <span class="email-chip">
+        <span>${escapeHtml(email)}</span>
+        ${canEdit
+          ? `<button type="button" class="email-chip__remove" data-remove-list="${listKey}" data-remove-email="${escapeHtml(email)}" aria-label="Odebrat ${escapeHtml(email)}">×</button>`
+          : ""}
+      </span>
+    `);
+  });
+
+  if (!parts.length) {
     container.innerHTML = `<span class="meta email-chips__empty">${escapeHtml(emptyText)}</span>`;
     return;
   }
 
-  container.innerHTML = emails.map((email) => `
-    <span class="email-chip">
-      <span>${escapeHtml(email)}</span>
-      ${canEdit
-        ? `<button type="button" class="email-chip__remove" data-remove-list="${listKey}" data-remove-email="${escapeHtml(email)}" aria-label="Odebrat ${escapeHtml(email)}">×</button>`
-        : ""}
-    </span>
-  `).join("");
+  container.innerHTML = parts.join("");
 }
 
 function syncPermissionsUI() {
@@ -142,6 +180,7 @@ function syncPermissionsUI() {
 
   if (weeklyEnabledInput) weeklyEnabledInput.disabled = !canEdit;
   if (weeklyModeSelect) weeklyModeSelect.disabled = !canEdit;
+  if (weeklyAllAdminsInput) weeklyAllAdminsInput.disabled = !canEdit;
   if (weeklyAddInput) weeklyAddInput.disabled = !canEdit;
   if (weeklyAddForm) weeklyAddForm.hidden = !canEdit;
 
@@ -149,6 +188,7 @@ function syncPermissionsUI() {
   if (flyerModeSelect) flyerModeSelect.disabled = !canEdit;
   if (flyerDaysInput) flyerDaysInput.disabled = !canEdit;
   if (flyerUrgentDaysInput) flyerUrgentDaysInput.disabled = !canEdit;
+  if (flyerAllAdminsInput) flyerAllAdminsInput.disabled = !canEdit;
   if (flyerAddInput) flyerAddInput.disabled = !canEdit;
   if (flyerAddForm) flyerAddForm.hidden = !canEdit;
 
@@ -167,29 +207,81 @@ function renderMeta() {
   }
 }
 
+function renderAdminSuggestions(container, listKey, existingEmails, canEdit, sendToAllAdmins) {
+  if (!container) return;
+  if (!canEdit || sendToAllAdmins) {
+    container.hidden = true;
+    container.innerHTML = "";
+    return;
+  }
+
+  const existing = new Set(existingEmails);
+  const available = getUniqueAdminEntries()
+    .filter((entry) => !existing.has(entry.email))
+    .sort((a, b) => formatAdminOptionLabel(a).localeCompare(formatAdminOptionLabel(b), "cs"));
+
+  if (!available.length) {
+    container.hidden = true;
+    container.innerHTML = "";
+    return;
+  }
+
+  container.hidden = false;
+  container.innerHTML = `
+    <span class="admin-email-suggestions__label">Přidat ze správců:</span>
+    ${available.map((entry) => {
+      const label = formatAdminOptionLabel(entry);
+      return `
+        <div class="admin-email-suggestions__row">
+          <span class="admin-email-suggestions__text">${escapeHtml(label)}</span>
+          <button type="button" class="btn secondary btn-sm" data-add-admin-list="${listKey}" data-add-admin-email="${escapeHtml(entry.email)}">+ Přidat</button>
+        </div>
+      `;
+    }).join("")}
+  `;
+}
+
 function renderNotifications() {
   const canEdit = syncPermissionsUI();
 
   if (weeklyEnabledInput) weeklyEnabledInput.checked = currentConfig.weeklyCheckEnabled;
   if (weeklyModeSelect) weeklyModeSelect.value = currentConfig.weeklyCheckMode;
+  if (weeklyAllAdminsInput) weeklyAllAdminsInput.checked = currentConfig.weeklyCheckSendToAllAdmins;
   renderEmailChips(
     weeklyChipsEl,
     currentConfig.weeklyCheckEmails,
     "weekly",
     "Zatím bez příjemců (použije se záložní e-mail v GitHub Secrets)",
-    canEdit
+    canEdit,
+    currentConfig.weeklyCheckSendToAllAdmins
+  );
+  renderAdminSuggestions(
+    weeklyAdminSuggestionsEl,
+    "weekly",
+    currentConfig.weeklyCheckEmails,
+    canEdit,
+    currentConfig.weeklyCheckSendToAllAdmins
   );
 
   if (flyerEnabledInput) flyerEnabledInput.checked = currentConfig.missingFlyerEnabled;
   if (flyerModeSelect) flyerModeSelect.value = currentConfig.missingFlyerMode;
   if (flyerDaysInput) flyerDaysInput.value = String(currentConfig.missingFlyerDaysBefore);
   if (flyerUrgentDaysInput) flyerUrgentDaysInput.value = String(currentConfig.missingFlyerUrgentDays);
+  if (flyerAllAdminsInput) flyerAllAdminsInput.checked = currentConfig.missingFlyerSendToAllAdmins;
   renderEmailChips(
     flyerChipsEl,
     currentConfig.missingFlyerEmails,
     "flyer",
     "Zatím bez příjemců",
-    canEdit
+    canEdit,
+    currentConfig.missingFlyerSendToAllAdmins
+  );
+  renderAdminSuggestions(
+    flyerAdminSuggestionsEl,
+    "flyer",
+    currentConfig.missingFlyerEmails,
+    canEdit,
+    currentConfig.missingFlyerSendToAllAdmins
   );
 
   renderMeta();
@@ -204,19 +296,9 @@ export function refreshNotificationPermissions() {
 }
 
 export function refreshNotificationSuggestions() {
-  if (!suggestionsEl) return;
-  const emails = new Set();
-  state.cachedAdmins.forEach((adm) => {
-    const email = String(adm.email || adm.id || "").trim().toLowerCase();
-    if (isValidEmail(email)) emails.add(email);
-  });
-
-  const sorted = Array.from(emails).sort((a, b) => a.localeCompare(b, "cs"));
-  suggestionsEl.replaceChildren(...sorted.map((email) => {
-    const opt = document.createElement("option");
-    opt.value = email;
-    return opt;
-  }));
+  if (isLoaded) {
+    renderNotifications();
+  }
 }
 
 function renderWebCheckLastRun(statusData) {
@@ -307,11 +389,13 @@ async function saveNotifications(patch, targetName, changes) {
       weeklyCheckEnabled: nextConfig.weeklyCheckEnabled,
       weeklyCheckMode: nextConfig.weeklyCheckMode,
       weeklyCheckEmails: nextConfig.weeklyCheckEmails,
+      weeklyCheckSendToAllAdmins: nextConfig.weeklyCheckSendToAllAdmins,
       missingFlyerEnabled: nextConfig.missingFlyerEnabled,
       missingFlyerMode: nextConfig.missingFlyerMode,
       missingFlyerDaysBefore: nextConfig.missingFlyerDaysBefore,
       missingFlyerUrgentDays: nextConfig.missingFlyerUrgentDays,
       missingFlyerEmails: nextConfig.missingFlyerEmails,
+      missingFlyerSendToAllAdmins: nextConfig.missingFlyerSendToAllAdmins,
       editedAt: serverTimestamp(),
       editedBy: state.currentUser?.email || ""
     };
@@ -337,6 +421,29 @@ async function saveNotifications(patch, targetName, changes) {
   }
 }
 
+async function addEmailToList(listKey, rawEmail) {
+  if (!isCurrentUserSuperadmin()) return false;
+  const email = String(rawEmail || "").trim().toLowerCase();
+  if (!isValidEmail(email)) return false;
+
+  const isWeekly = listKey === "weekly";
+  const field = isWeekly ? "weeklyCheckEmails" : "missingFlyerEmails";
+  const targetName = isWeekly ? "Denní kontrola webu" : "Hlídač chybějících lístečků";
+  const existing = currentConfig[field];
+
+  if (existing.includes(email)) {
+    showStatus("E-mail už v seznamu je.");
+    return false;
+  }
+
+  await saveNotifications(
+    { [field]: [...existing, email] },
+    targetName,
+    [`Přidán příjemce: ${email}`]
+  );
+  return true;
+}
+
 function handleAddEmail(listKey, inputEl) {
   if (!isCurrentUserSuperadmin() || !inputEl) return;
   const email = inputEl.value.trim().toLowerCase();
@@ -346,24 +453,8 @@ function handleAddEmail(listKey, inputEl) {
     return;
   }
   inputEl.setCustomValidity("");
-
-  const isWeekly = listKey === "weekly";
-  const field = isWeekly ? "weeklyCheckEmails" : "missingFlyerEmails";
-  const targetName = isWeekly ? "Denní kontrola webu" : "Hlídač chybějících lístečků";
-  const existing = currentConfig[field];
-
-  if (existing.includes(email)) {
-    showStatus("E-mail už v seznamu je.");
-    inputEl.value = "";
-    return;
-  }
-
   inputEl.value = "";
-  saveNotifications(
-    { [field]: [...existing, email] },
-    targetName,
-    [`Přidán příjemce: ${email}`]
-  );
+  addEmailToList(listKey, email);
 }
 
 function handleRemoveEmail(listKey, email) {
@@ -427,25 +518,28 @@ export function initNotifications({ onNotificationsChanged } = {}) {
   notifyChangedCallback = typeof onNotificationsChanged === "function" ? onNotificationsChanged : null;
   statusEl = document.getElementById("notifications-status");
   metaEl = document.getElementById("notifications-meta");
-  suggestionsEl = document.getElementById("admin-email-suggestions");
   weeklyLastRunEl = document.getElementById("notif-weekly-last-run");
   flyerLastRunEl = document.getElementById("notif-flyer-last-run");
   readonlyNoticeEl = document.getElementById("notifications-readonly-notice");
 
   weeklyEnabledInput = document.getElementById("notif-weekly-enabled");
   weeklyModeSelect = document.getElementById("notif-weekly-mode");
+  weeklyAllAdminsInput = document.getElementById("notif-weekly-all-admins");
   weeklyChipsEl = document.getElementById("notif-weekly-chips");
   weeklyAddForm = document.getElementById("notif-weekly-add-form");
   weeklyAddInput = document.getElementById("notif-weekly-input");
+  weeklyAdminSuggestionsEl = document.getElementById("notif-weekly-admin-suggestions");
 
   flyerEnabledInput = document.getElementById("notif-flyer-enabled");
   flyerModeSelect = document.getElementById("notif-flyer-mode");
   flyerDaysInput = document.getElementById("notif-flyer-days");
   flyerUrgentDaysInput = document.getElementById("notif-flyer-urgent-days");
   flyerErrorEl = document.getElementById("notif-flyer-error");
+  flyerAllAdminsInput = document.getElementById("notif-flyer-all-admins");
   flyerChipsEl = document.getElementById("notif-flyer-chips");
   flyerAddForm = document.getElementById("notif-flyer-add-form");
   flyerAddInput = document.getElementById("notif-flyer-input");
+  flyerAdminSuggestionsEl = document.getElementById("notif-flyer-admin-suggestions");
 
   weeklyEnabledInput?.addEventListener("change", () => {
     const enabled = weeklyEnabledInput.checked;
@@ -464,6 +558,16 @@ export function initNotifications({ onNotificationsChanged } = {}) {
       { weeklyCheckMode: mode },
       "Denní kontrola webu",
       [`Režim e-mailů: ${WEEKLY_MODE_LABELS[currentConfig.weeklyCheckMode]} → ${WEEKLY_MODE_LABELS[mode]}`]
+    );
+  });
+
+  weeklyAllAdminsInput?.addEventListener("change", () => {
+    const enabled = weeklyAllAdminsInput.checked;
+    if (enabled === currentConfig.weeklyCheckSendToAllAdmins) return;
+    saveNotifications(
+      { weeklyCheckSendToAllAdmins: enabled },
+      "Denní kontrola webu",
+      [`Posílat všem správcům: ${currentConfig.weeklyCheckSendToAllAdmins ? "Ano" : "Ne"} → ${enabled ? "Ano" : "Ne"}`]
     );
   });
 
@@ -493,6 +597,16 @@ export function initNotifications({ onNotificationsChanged } = {}) {
     );
   });
 
+  flyerAllAdminsInput?.addEventListener("change", () => {
+    const enabled = flyerAllAdminsInput.checked;
+    if (enabled === currentConfig.missingFlyerSendToAllAdmins) return;
+    saveNotifications(
+      { missingFlyerSendToAllAdmins: enabled },
+      "Hlídač chybějících lístečků",
+      [`Posílat všem správcům: ${currentConfig.missingFlyerSendToAllAdmins ? "Ano" : "Ne"} → ${enabled ? "Ano" : "Ne"}`]
+    );
+  });
+
   flyerDaysInput?.addEventListener("change", handleFlyerDaysChange);
   flyerUrgentDaysInput?.addEventListener("change", handleFlyerDaysChange);
 
@@ -501,6 +615,15 @@ export function initNotifications({ onNotificationsChanged } = {}) {
     e.preventDefault();
     handleAddEmail("flyer", flyerAddInput);
   });
+
+  const handleSuggestionClick = async (e) => {
+    const btn = e.target.closest("[data-add-admin-email]");
+    if (!btn) return;
+    btn.disabled = true;
+    await addEmailToList(btn.dataset.addAdminList, btn.dataset.addAdminEmail);
+  };
+  weeklyAdminSuggestionsEl?.addEventListener("click", handleSuggestionClick);
+  flyerAdminSuggestionsEl?.addEventListener("click", handleSuggestionClick);
 
   const handleChipClick = (e) => {
     const btn = e.target.closest("[data-remove-email]");
