@@ -94,7 +94,7 @@ function setupNavigation() {
     document.body.classList.remove("menu-open");
     toggle.setAttribute("aria-expanded", "false");
 
-    if (window.matchMedia("(max-width: 44rem)").matches) {
+    if (window.matchMedia("(max-width: 52rem), (hover: none) and (pointer: coarse) and (max-height: 32rem)").matches) {
       document.body.classList.add("menu-closing");
       onMenuAnimEnd = (e) => {
         if (e.target === navigation) finishClose();

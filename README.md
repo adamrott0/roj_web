@@ -20,7 +20,7 @@ Web je postavený tak, aby byl rychlý, přehledný, snadno udržovatelný bez b
   - **Cloud Firestore:** NoSQL databáze pro akce, vedení, správce, nastavení oznámení a historii změn (audit log).
   - **Firebase Storage:** Úložiště pro obrázky lístečků k akcím (`listecky/`) a profilové fotky vedoucích (`vedeni/`).
   - **Firebase Cloud Functions (v2):** Denní hlídač chybějících lístečků (`01:00 Europe/Prague`), odesílající souhrnné e-maily přes **Resend API**.
-  - **GitHub Actions + Playwright:** Týdenní automatická kontrola živého webu (`pondělí ~5:00`) se screenshoty na desktopu i mobilu a reportem přes Resend API.
+  - **GitHub Actions + Playwright:** Denní automatická kontrola živého webu (`00:00 UTC`) se screenshoty na desktopu i mobilu a reportem přes Resend API.
   - **Firestore & Storage Security Rules:** Serverové zabezpečení v `firebase/firestore.rules` a `firebase/storage.rules`.
 
 ---
@@ -29,16 +29,18 @@ Web je postavený tak, aby byl rychlý, přehledný, snadno udržovatelný bez b
 
 ```text
 ├── 404.html                 # Vlastní chybová stránka s rozcestníkem (noindex)
-├── index.html               # Úvodní stránka (nejbližší akce, o nás, kalendář, partneři, JSON-LD)
+├── index.html               # Úvodní stránka (nejbližší akce, o nás, kontakt WA/IG, kalendář s exportem, partneři, JSON-LD)
 ├── robots.txt               # Pravidla pro vyhledávače (zákaz indexace /admin/)
 ├── sitemap.xml              # XML mapa stránek pro vyhledávače
 ├── site.webmanifest         # Web App (PWA) manifest pro ikony a připnutí na plochu
 ├── firebase.json            # Konfigurace Firebase (Rules + Cloud Functions)
 ├── .firebaserc              # Výchozí ID Firebase projektu (oddil-roj-ac78b)
+├── vercel.json              # Nasazení jen veřejných souborů webu pro preview na Vercelu
 ├── package.json             # Skript pro spuštění Playwright kontroly (check:site)
 │
 ├── .github/workflows/
-│   └── kontrola-webu.yml    # Týdenní GitHub Actions kontrola veřejného webu (+ ruční spuštění)
+│   ├── deploy-pages.yml     # Nasazení jen veřejných souborů webu na GitHub Pages
+│   └── kontrola-webu.yml    # Denní GitHub Actions kontrola veřejného webu (+ ruční spuštění)
 │
 ├── scripts/
 │   └── kontrola-webu.mjs    # Playwright skript kontroly webu, načítání admin/notifikace a Resend report
@@ -58,7 +60,7 @@ Web je postavený tak, aby byl rychlý, přehledný, snadno udržovatelný bez b
 │   └── index.html           # Karty vedoucích a kontakty
 │
 ├── letni-tabor/             # Informace o letním táboře (/letni-tabor/)
-│   └── index.html           # Informace k táboru ve Vlčí jámě a dokumenty ke stažení
+│   └── index.html           # Informace k táboru ve Vlčí jámě, dokumenty ke stažení + noční pohled „Podívat se do Vlčí“
 │
 ├── fotogalerie/             # Fotogalerie (/fotogalerie/)
 │   └── index.html           # Napojení na alba oddílu na Rajčeti + ohniště pro noční mód
@@ -93,8 +95,9 @@ Web je postavený tak, aby byl rychlý, přehledný, snadno udržovatelný bez b
 │   │   ├── firebase-config.js # Inicializace Firebase a autodetekce testovacího/ostrého režimu
 │   │   ├── komponenty.js    # Hlavička, patička, sticky header, mobilní menu, stav přihlášení
 │   │   ├── lightbox.js      # Modální okna, zámek scrollu a zoomovatelný lightbox obrázků
-│   │   ├── nocni-rezim.js   # Easter egg: noční mód s baterkou a ohněm na Fotogalerii (morseovka ROJ)
-│   │   └── utils.js         # Sdílené helpery (datumy, školní rok, telefony, validace, DOM, escapeHtml)
+│   │   ├── nocni-rezim.js   # Easter egg: noční mód s baterkou, ohněm na Fotogalerii (morseovka ROJ) a přepínáním Vlčí jámy
+│   │   ├── nocni-vlci.js    # Dynamicky načítaná celoobrazovková ASCII scéna Vlčí jámy pro /letni-tabor/
+│   │   └── utils.js         # Sdílené helpery (datumy, školní rok, telefony, offline detekce, validace, DOM, escapeHtml)
 │   └── misc/                # PDF dokumenty ke stažení (přihláška do ČTU, GDPR souhlas)
 │
 ├── firebase/                # Bezpečnostní pravidla a CORS konfigurace
@@ -173,7 +176,7 @@ V `assets/js/firebase-config.js` je nastaveno `FORCE_TESTING = null` (**autodete
 - na `localhost`, `127.0.0.1` a `*.vercel.app` používá testovací kolekce (`test_akce`, `test_vedeni`, `test_log`),
 - na produkční doméně `www.oddil-roj.cz` používá ostré kolekce (`akce`, `vedeni`, `log`).
 - Kolekce `admins` a dokumenty v `admin/` (`access`, `notifikace`, `kontrola_webu`, `hlidac_listecku`) jsou sdílené napříč prostředími.
-- V testovacím režimu svítí indikátor **„testovací data“** (na desktopu v hlavičce, na mobilu jako horní pruh) a v administraci jsou navíc k dispozici tlačítka pro zkopírování ostrých dat do testu a vyčištění testovacích dat (s pojistkou proti smazání produkčních souborů ze Storage).
+- V testovacím režimu svítí indikátor **„testovací data“** (na desktopu v hlavičce, na mobilu jako horní pruh) a v administraci mají **Hlavní správci (Superadmini)** navíc k dispozici tlačítka pro zkopírování ostrých dat do testu a vyčištění testovacích dat (s pojistkou proti smazání produkčních souborů ze Storage).
 
 ---
 
@@ -202,4 +205,4 @@ Poté otevřete `http://127.0.0.1:8080/` (prohlížeč automaticky zapne testova
    git merge testing
    git push origin main
    ```
-   GitHub Pages zveřejní novou verzi na `https://www.oddil-roj.cz/` během 1–2 minut.
+   GitHub Pages zveřejní přes `.github/workflows/deploy-pages.yml` na `https://www.oddil-roj.cz/` během 1–2 minut pouze veřejné soubory webu (backendové složky jako `functions/`, `scripts/` či `firebase/` na doméně vůbec nejsou). Náhledy na Vercelu používají stejný whitelist přes `vercel.json`.

@@ -1,0 +1,4 @@
+{
+  "buildCommand": "rm -rf _site && mkdir -p _site && cp -r index.html 404.html robots.txt sitemap.xml site.webmanifest admin akce fotogalerie kontakt letni-tabor components assets _site/",
+  "outputDirectory": "_site"
+}

@@ -15,6 +15,13 @@ import { confirmAction } from "./dialogy.js";
 
 const LOGS_PAGE_SIZE = 10;
 const LOGS_FILTER_BATCH_SIZE = 25;
+const TARGET_TYPE_LABELS = {
+  akce: "Akce",
+  vedeni: "Vedení",
+  admin: "Správci",
+  oznameni: "Oznámení",
+  system: "Systém"
+};
 let lastVisibleLogDoc = null;
 let hasMoreToFetch = true;
 let visibleLimit = LOGS_PAGE_SIZE;
@@ -261,17 +268,9 @@ export function renderLogs() {
     delete: `<span class="badge-log badge-log--delete">✕ Smazáno</span>`
   };
 
-  const targetTypeLabels = {
-    akce: "Akce",
-    vedeni: "Vedení",
-    admin: "Správci",
-    oznameni: "Oznámení",
-    system: "Systém"
-  };
-
   const rowsHtml = shownLogs.map((item) => {
     const badge = actionBadges[item.action] || `<span class="badge-log">${escapeHtml(item.action)}</span>`;
-    const section = targetTypeLabels[item.targetType] || escapeHtml(item.targetType || "–");
+    const section = TARGET_TYPE_LABELS[item.targetType] || escapeHtml(item.targetType || "–");
 
     let detailHtml = "";
     if (Array.isArray(item.changes) && item.changes.length > 0) {
@@ -322,7 +321,7 @@ export function renderLogs() {
 
   const mobileCardsHtml = shownLogs.map((item) => {
     const badge = actionBadges[item.action] || `<span class="badge-log">${escapeHtml(item.action)}</span>`;
-    const section = targetTypeLabels[item.targetType] || escapeHtml(item.targetType || "–");
+    const section = TARGET_TYPE_LABELS[item.targetType] || escapeHtml(item.targetType || "–");
 
     let detailHtml = "";
     if (Array.isArray(item.changes) && item.changes.length > 0) {
@@ -400,8 +399,7 @@ export function renderLogs() {
 async function deleteLogEntry(logItem) {
   if (!isCurrentUserSuperadmin() || !logItem) return;
 
-  const targetTypeLabels = { akce: "Akce", vedeni: "Vedení", admin: "Správci" };
-  const section = targetTypeLabels[logItem.targetType] || logItem.targetType || "–";
+  const section = TARGET_TYPE_LABELS[logItem.targetType] || logItem.targetType || "–";
   const confirmed = await confirmAction(
     "Smazat záznam z historie?",
     `Opravdu chcete trvale odstranit záznam z ${formatTimestamp(logItem.createdAt)} (${section}: ${logItem.targetName || "–"})? Tuto operaci nelze vrátit zpět.`
