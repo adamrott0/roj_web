@@ -81,6 +81,14 @@
               <button type="button" class="admin-filter-pill" data-event-visibility="visible" aria-pressed="false">Viditelné</button>
               <button type="button" class="admin-filter-pill" data-event-visibility="hidden" aria-pressed="false">Skryté</button>
             </div>
+            <div class="admin-filter-segmented" role="group" aria-label="Filtrování podle polohy na mapě">
+              <button type="button" class="admin-filter-pill" data-event-location="with" aria-pressed="false">S místem</button>
+              <button type="button" class="admin-filter-pill" data-event-location="without" aria-pressed="false">Bez místa</button>
+            </div>
+            <div class="admin-filter-segmented" role="group" aria-label="Filtrování podle fotoalba">
+              <button type="button" class="admin-filter-pill" data-event-album="with" aria-pressed="false">S fotoalbem</button>
+              <button type="button" class="admin-filter-pill" data-event-album="without" aria-pressed="false">Bez fotoalba</button>
+            </div>
             <select id="filter-events-school-year" class="admin-filter-select" aria-label="Filtrovat akce podle školního roku">
               <option value="all">Všechny školní roky</option>
             </select>
@@ -273,7 +281,7 @@
       </div>
       <form id="event-form" class="admin-form">
         <div class="admin-form-grid">
-          <label>Název akce *
+          <label class="admin-form-field--full">Název akce *
             <input id="ev-name" type="text" required>
           </label>
           <label>Datum od *
@@ -288,7 +296,15 @@
           <label>Kontaktní telefon (volitelné)
             <input id="ev-phone" type="tel" inputmode="tel" autocomplete="tel">
           </label>
+          <label>Název místa (volitelné)
+            <input id="ev-location-name" type="text">
+          </label>
+          <label>Odkaz na fotoalbum (volitelné)
+            <input id="ev-album-url" type="url">
+          </label>
         </div>
+
+        <div id="ev-map-picker-host" style="margin-top:1rem;"></div>
 
         <div style="margin-top:1rem;">
           <label>Lísteček (obrázek, volitelné)

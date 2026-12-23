@@ -5,9 +5,11 @@ import {
 import {
   escapeHtml, normalizeSearchText, normalizeDigits, matchesContactQuery,
   formatDateRange, formatTimestamp, formatPhoneNumber, getTodayIso,
-  getSchoolYear, getUniqueSchoolYears, diffCalendarDays, formatDaysRemaining
+  getSchoolYear, getUniqueSchoolYears, diffCalendarDays, formatDaysRemaining,
+  isValidHttpUrl, hasValidCoords, buildMapyUrl
 } from "../utils.js";
 import { openModal, closeModal } from "../lightbox.js";
+import { createAdminLocationPicker } from "../mapa.js";
 import { state, getAdminDisplayName, getAdminDisplayFullName } from "./stav.js";
 import { confirmAction, openItemDetailModal } from "./dialogy.js";
 import { uploadFlyer, safeDeleteStorageFile } from "./obrazky.js";
@@ -22,6 +24,8 @@ const eventFilters = {
   period: "all",
   flyer: "all",
   visibility: "all",
+  location: "all",
+  album: "all",
   schoolYear: "all",
   search: ""
 };
@@ -32,6 +36,8 @@ let missingFlyersSummaryEl = null;
 let filterPeriodBtns = [];
 let filterFlyerBtns = [];
 let filterVisibilityBtns = [];
+let filterLocationBtns = [];
+let filterAlbumBtns = [];
 let filterSchoolYearSelect = null;
 let filterSearchInput = null;
 let filterSummaryEl = null;
@@ -47,6 +53,9 @@ let evDateStartInput = null;
 let evDateEndInput = null;
 let evMailInput = null;
 let evPhoneInput = null;
+let evLocationNameInput = null;
+let evAlbumUrlInput = null;
+let locationPicker = null;
 let evFlyerInput = null;
 let currentFlyerBox = null;
 let currentFlyerLink = null;
@@ -73,6 +82,8 @@ function isEventFilterActive() {
     eventFilters.period !== "all" ||
     eventFilters.flyer !== "all" ||
     eventFilters.visibility !== "all" ||
+    eventFilters.location !== "all" ||
+    eventFilters.album !== "all" ||
     eventFilters.schoolYear !== "all" ||
     eventFilters.search !== ""
   );
@@ -120,6 +131,16 @@ function syncEventFilterControls(filteredCount, totalCount) {
     btn.classList.toggle("is-active", active);
     btn.setAttribute("aria-pressed", String(active));
   });
+  filterLocationBtns.forEach((btn) => {
+    const active = btn.dataset.eventLocation === eventFilters.location;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  filterAlbumBtns.forEach((btn) => {
+    const active = btn.dataset.eventAlbum === eventFilters.album;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
   if (filterSchoolYearSelect && filterSchoolYearSelect.value !== eventFilters.schoolYear) {
     filterSchoolYearSelect.value = eventFilters.schoolYear;
   }
@@ -143,6 +164,7 @@ function syncEventFilterControls(filteredCount, totalCount) {
 
 function matchesEventSearch(ev, searchNorm, searchDigits, searchNoSpaces) {
   if (normalizeSearchText(ev.name).includes(searchNorm)) return true;
+  if (normalizeSearchText(ev.locationName).includes(searchNorm)) return true;
 
   const formattedRange = formatDateRange(ev.dateStart, ev.dateEnd);
   const rangeNorm = normalizeSearchText(formattedRange);
@@ -189,6 +211,27 @@ function syncMissingFlyersCounter(todayIso) {
   }
 }
 
+function buildEventExtrasHtml(ev) {
+  const parts = [];
+  const hasCoords = hasValidCoords(ev);
+  if (hasCoords) {
+    parts.push(
+      `<a class="admin-meta-link" href="${escapeHtml(buildMapyUrl(ev.lat, ev.lng))}" target="_blank" rel="noopener noreferrer" title="Otevřít v Mapy.com">${escapeHtml(ev.locationName || "Poloha na mapě")} ↗</a>`
+    );
+  } else if (ev.locationName) {
+    parts.push(
+      `<span class="admin-meta-muted">${escapeHtml(ev.locationName)} (bez polohy)</span>`
+    );
+  }
+  const safeAlbumUrl = isValidHttpUrl(ev.albumUrl);
+  if (safeAlbumUrl) {
+    parts.push(
+      `<a class="admin-meta-link" href="${escapeHtml(safeAlbumUrl)}" target="_blank" rel="noopener noreferrer">Fotoalbum ↗</a>`
+    );
+  }
+  return parts.join(`<span class="admin-meta-sep" aria-hidden="true">·</span>`);
+}
+
 export function renderEvents() {
   if (!eventsList) return;
   const totalCount = state.cachedEvents.length;
@@ -213,6 +256,10 @@ export function renderEvents() {
     if (eventFilters.flyer === "without" && ev.flyerUrl) return false;
     if (eventFilters.visibility === "visible" && ev.hide) return false;
     if (eventFilters.visibility === "hidden" && !ev.hide) return false;
+    if (eventFilters.location === "with" && !hasValidCoords(ev)) return false;
+    if (eventFilters.location === "without" && hasValidCoords(ev)) return false;
+    if (eventFilters.album === "with" && !isValidHttpUrl(ev.albumUrl)) return false;
+    if (eventFilters.album === "without" && isValidHttpUrl(ev.albumUrl)) return false;
     if (eventFilters.schoolYear !== "all" && getSchoolYear(ev.dateStart) !== eventFilters.schoolYear) return false;
     if (searchNorm && !matchesEventSearch(ev, searchNorm, searchDigits, searchNoSpaces)) return false;
     return true;
@@ -234,6 +281,7 @@ export function renderEvents() {
     const alertBadgeHtml = alert
       ? `<span class="badge-flyer-alert badge-flyer-alert--${alert.level}">${escapeHtml(alert.label)}</span>`
       : "";
+    const extrasHtml = buildEventExtrasHtml(ev);
 
     return `
       <tr${rowClass}>
@@ -246,6 +294,7 @@ export function renderEvents() {
             ${ev.hide ? `<span class="badge-hidden">Skryto</span>` : ""}
             ${alertBadgeHtml}
           </div>
+          ${extrasHtml ? `<div class="admin-cell-sub admin-event-extras">${extrasHtml}</div>` : ""}
         </td>
         <td>
           <span class="admin-cell-main" style="white-space: nowrap;">${formatDateRange(ev.dateStart, ev.dateEnd)}</span>
@@ -277,6 +326,7 @@ export function renderEvents() {
     const alertBadgeHtml = alert
       ? `<span class="badge-flyer-alert badge-flyer-alert--${alert.level}">${escapeHtml(alert.label)}</span>`
       : "";
+    const extrasHtml = buildEventExtrasHtml(ev);
 
     return `
       <article class="${cardClass}">
@@ -287,6 +337,7 @@ export function renderEvents() {
               ${escapeHtml(ev.name)}${ev.hide ? `<span class="badge-hidden">Skryto</span>` : ""}${alertBadgeHtml}
             </div>
             <div class="admin-mobile-card__sub">${formatDateRange(ev.dateStart, ev.dateEnd)}</div>
+            ${extrasHtml ? `<div class="admin-mobile-card__sub admin-event-extras">${extrasHtml}</div>` : ""}
           </div>
         </div>
         <div class="admin-mobile-card__actions">
@@ -366,6 +417,18 @@ function openEventDetail(ev) {
       ? `<span class="badge-flyer-alert badge-flyer-alert--${flyerAlert.level}" style="margin-left:0;">${escapeHtml(flyerAlert.label)}</span>`
       : "Nenahrán";
 
+  const hasCoords = hasValidCoords(ev);
+  const locationNameHtml = ev.locationName
+    ? escapeHtml(ev.locationName)
+    : '<span class="meta">–</span>';
+  const coordsHtml = hasCoords
+    ? `${ev.lat.toFixed(5)}, ${ev.lng.toFixed(5)} · <a href="${escapeHtml(buildMapyUrl(ev.lat, ev.lng))}" target="_blank" rel="noopener noreferrer">Otevřít v Mapy.com ↗</a>`
+    : '<span class="meta">Nezadána</span>';
+  const safeAlbumUrl = isValidHttpUrl(ev.albumUrl);
+  const albumHtml = safeAlbumUrl
+    ? `<a href="${escapeHtml(safeAlbumUrl)}" target="_blank" rel="noopener noreferrer">Otevřít album ↗</a>`
+    : '<span class="meta">–</span>';
+
   const bodyHtml = `
     ${mediaHtml}
     <dl class="admin-detail-dl">
@@ -373,6 +436,12 @@ function openEventDetail(ev) {
       <dd>${formatDateRange(ev.dateStart, ev.dateEnd)}</dd>
       <dt>Viditelnost</dt>
       <dd>${visibilityHtml}</dd>
+      <dt>Místo</dt>
+      <dd>${locationNameHtml}</dd>
+      <dt>Poloha na mapě</dt>
+      <dd>${coordsHtml}</dd>
+      <dt>Fotoalbum</dt>
+      <dd>${albumHtml}</dd>
       <dt>E-mail</dt>
       <dd>${mailHtml}</dd>
       <dt>Telefon</dt>
@@ -402,6 +471,10 @@ function startEditEvent(ev) {
   evDateEndInput.value = ev.dateEnd || "";
   evMailInput.value = ev.mail || "";
   if (evPhoneInput) evPhoneInput.value = ev.phone || "";
+  if (evLocationNameInput) evLocationNameInput.value = ev.locationName || "";
+  if (evAlbumUrlInput) evAlbumUrlInput.value = ev.albumUrl || "";
+  locationPicker?.setCoords(ev.lat, ev.lng);
+  locationPicker?.close();
   evFlyerInput.value = "";
   if (evRemoveFlyerCheckbox) evRemoveFlyerCheckbox.checked = false;
   if (evHideCheckbox) evHideCheckbox.checked = Boolean(ev.hide);
@@ -426,6 +499,7 @@ function resetEventForm() {
   eventSubmitBtn.textContent = "Uložit akci";
   currentFlyerBox.hidden = true;
   if (evHideCheckbox) evHideCheckbox.checked = false;
+  locationPicker?.reset();
   setEventStatus("");
 }
 
@@ -437,6 +511,16 @@ async function handleEventSubmit(e) {
     evDateEndInput.focus();
     return;
   }
+
+  const rawAlbumUrl = evAlbumUrlInput ? evAlbumUrlInput.value.trim() : "";
+  const validatedAlbumUrl = rawAlbumUrl ? isValidHttpUrl(rawAlbumUrl) : "";
+  if (rawAlbumUrl && !validatedAlbumUrl) {
+    setEventStatus("Odkaz na fotoalbum musí začínat na http:// nebo https://.", true);
+    evAlbumUrlInput?.focus();
+    return;
+  }
+
+  const coords = locationPicker ? locationPicker.getCoords() : null;
 
   setEventStatus("Ukládám…");
   eventSubmitBtn.disabled = true;
@@ -465,6 +549,10 @@ async function handleEventSubmit(e) {
       dateEnd: evDateEndInput.value || "",
       mail: evMailInput.value.trim(),
       phone: evPhoneInput ? evPhoneInput.value.trim() : "",
+      locationName: evLocationNameInput ? evLocationNameInput.value.trim() : "",
+      lat: coords ? coords.lat : null,
+      lng: coords ? coords.lng : null,
+      albumUrl: validatedAlbumUrl,
       flyerUrl,
       flyerPath,
       hide: Boolean(evHideCheckbox.checked),
@@ -481,6 +569,21 @@ async function handleEventSubmit(e) {
       const newDates = formatDateRange(payload.dateStart, payload.dateEnd);
       if (oldDates !== newDates) {
         changes.push(`Termín: ${oldDates} → ${newDates}`);
+      }
+      if ((editingEvent.locationName || "") !== payload.locationName) {
+        changes.push(`Místo: „${editingEvent.locationName || "–"}“ → „${payload.locationName || "–"}“`);
+      }
+      const oldCoordsStr = hasValidCoords(editingEvent)
+        ? `${editingEvent.lat.toFixed(5)}, ${editingEvent.lng.toFixed(5)}`
+        : "–";
+      const newCoordsStr = coords
+        ? `${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}`
+        : "–";
+      if (oldCoordsStr !== newCoordsStr) {
+        changes.push(`Poloha na mapě: ${oldCoordsStr} → ${newCoordsStr}`);
+      }
+      if ((editingEvent.albumUrl || "") !== payload.albumUrl) {
+        changes.push(`Fotoalbum: „${editingEvent.albumUrl || "–"}“ → „${payload.albumUrl || "–"}“`);
       }
       if ((editingEvent.mail || "") !== payload.mail) {
         changes.push(`E-mail: „${editingEvent.mail || "–"}“ → „${payload.mail || "–"}“`);
@@ -544,6 +647,8 @@ export function initEvents() {
   filterPeriodBtns = Array.from(document.querySelectorAll("[data-event-period]"));
   filterFlyerBtns = Array.from(document.querySelectorAll("[data-event-flyer]"));
   filterVisibilityBtns = Array.from(document.querySelectorAll("[data-event-visibility]"));
+  filterLocationBtns = Array.from(document.querySelectorAll("[data-event-location]"));
+  filterAlbumBtns = Array.from(document.querySelectorAll("[data-event-album]"));
   filterSchoolYearSelect = document.getElementById("filter-events-school-year");
   filterSearchInput = document.getElementById("filter-events-search");
   filterSummaryEl = document.getElementById("filter-events-summary");
@@ -559,6 +664,11 @@ export function initEvents() {
   evDateEndInput = document.getElementById("ev-date-end");
   evMailInput = document.getElementById("ev-mail");
   evPhoneInput = document.getElementById("ev-phone");
+  evLocationNameInput = document.getElementById("ev-location-name");
+  evAlbumUrlInput = document.getElementById("ev-album-url");
+  locationPicker = createAdminLocationPicker({
+    container: document.getElementById("ev-map-picker-host")
+  });
   evFlyerInput = document.getElementById("ev-flyer");
   currentFlyerBox = document.getElementById("current-flyer-box");
   currentFlyerLink = document.getElementById("current-flyer-link");
@@ -593,6 +703,22 @@ export function initEvents() {
     });
   });
 
+  filterLocationBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const value = btn.dataset.eventLocation || "all";
+      eventFilters.location = eventFilters.location === value ? "all" : value;
+      renderEvents();
+    });
+  });
+
+  filterAlbumBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const value = btn.dataset.eventAlbum || "all";
+      eventFilters.album = eventFilters.album === value ? "all" : value;
+      renderEvents();
+    });
+  });
+
   filterSchoolYearSelect?.addEventListener("change", (e) => {
     eventFilters.schoolYear = e.target.value || "all";
     renderEvents();
@@ -607,6 +733,8 @@ export function initEvents() {
     eventFilters.period = "all";
     eventFilters.flyer = "all";
     eventFilters.visibility = "all";
+    eventFilters.location = "all";
+    eventFilters.album = "all";
     eventFilters.schoolYear = "all";
     eventFilters.search = "";
     renderEvents();
@@ -616,6 +744,8 @@ export function initEvents() {
     eventFilters.period = "upcoming";
     eventFilters.flyer = "without";
     eventFilters.visibility = "visible";
+    eventFilters.location = "all";
+    eventFilters.album = "all";
     eventFilters.schoolYear = "all";
     eventFilters.search = "";
     renderEvents();

@@ -9,6 +9,63 @@ export function isValidEmail(email) {
   return EMAIL_RE.test(String(email || "").trim().toLowerCase());
 }
 
+export function isValidHttpUrl(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : "";
+  } catch {
+    return "";
+  }
+}
+
+export function hasValidCoords(ev) {
+  return (
+    typeof ev?.lat === "number" &&
+    typeof ev?.lng === "number" &&
+    Number.isFinite(ev.lat) &&
+    Number.isFinite(ev.lng) &&
+    Math.abs(ev.lat) <= 90 &&
+    Math.abs(ev.lng) <= 180
+  );
+}
+
+export function buildMapyUrl(lat, lng, zoom = 14) {
+  return `https://mapy.com/fnc/v1/showmap?mapset=outdoor&center=${lng},${lat}&zoom=${zoom}&marker=true`;
+}
+
+const CURATED_YEAR_COLORS = [
+  { bg: "#256d49", border: "#1b5236", text: "#ffffff", softBg: "#e3f2ea", softText: "#1b5236" }, // tmavší lesní zelená
+  { bg: "#2563eb", border: "#1d4ed8", text: "#ffffff", softBg: "#e4edfd", softText: "#1d4ed8" }, // výrazná modrá
+  { bg: "#eab308", border: "#ca8a04", text: "#17231f", softBg: "#fef7d6", softText: "#854d0e" }, // sytá žlutá
+  { bg: "#dc2626", border: "#b91c1c", text: "#ffffff", softBg: "#fde8e8", softText: "#991b1b" }, // karmínově červená
+  { bg: "#7c3aed", border: "#6d28d9", text: "#ffffff", softBg: "#efe8fe", softText: "#5b21b6" }, // sytá fialová
+  { bg: "#ea580c", border: "#c2410c", text: "#ffffff", softBg: "#feecdf", softText: "#9a3412" }, // teplá oranžová
+  { bg: "#0d9488", border: "#0f766e", text: "#ffffff", softBg: "#def7f4", softText: "#115e59" }, // tyrkysová
+  { bg: "#db2777", border: "#be185d", text: "#ffffff", softBg: "#fce7f3", softText: "#9d174d" }  // malinová
+];
+
+/**
+ * Vrátí dobře rozlišitelnou barvu pro školní rok (nejdřív ruční paleta 8 barev, pak zlatý úhel v HSL).
+ */
+export function getSchoolYearColor(schoolYear, index = -1) {
+  if (Number.isInteger(index) && index >= 0 && index < CURATED_YEAR_COLORS.length) {
+    return CURATED_YEAR_COLORS[index];
+  }
+  const startYear = parseInt(String(schoolYear || "").split("/")[0], 10) || 2025;
+  const offset = index >= 0 ? index : startYear - 2020;
+  const hue = Math.round(((offset * 137.508) % 360 + 360) % 360);
+  const lightness = hue >= 45 && hue <= 165 ? 35 : 43;
+  return {
+    bg: `hsl(${hue}, 66%, ${lightness}%)`,
+    border: `hsl(${hue}, 70%, ${lightness - 8}%)`,
+    text: "#ffffff",
+    softBg: `hsl(${hue}, 55%, 92%)`,
+    softText: `hsl(${hue}, 68%, 28%)`
+  };
+}
+
 export function isOfflineError(err) {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
   const code = String(err?.code || "").toLowerCase();
