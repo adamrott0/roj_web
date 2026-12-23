@@ -252,7 +252,7 @@ export function createTripsMapWidget({ events, today, onOpenFlyer }) {
   // Filtr období (Vše / Proběhlé / Nadcházející)
   const periodBar = createElement("div", "trips-map-filter-row trips-map-period-filter");
   periodBar.setAttribute("role", "group");
-  periodBar.setAttribute("aria-label", "Filtrovat výpravy na mapě podle období");
+  periodBar.setAttribute("aria-label", "Filtrovat akce na mapě podle období");
   periodBar.append(createElement("span", "events-year-filter__label", "Období:"));
 
   const periodButtons = [];
@@ -516,7 +516,7 @@ export function createTripsMapWidget({ events, today, onOpenFlyer }) {
         },
         {
           key: "recenter",
-          title: "Vycentrovat na zobrazené výpravy",
+          title: "Vycentrovat na zobrazené akce",
           html: RECENTER_SVG,
           onClick: () => fitMapToMarkers(lastVisibleMarkers, L)
         }
@@ -524,7 +524,7 @@ export function createTripsMapWidget({ events, today, onOpenFlyer }) {
       fsBtnEl = ctrlRefs.fullscreen;
 
       clusterGroup = L.markerClusterGroup({
-        maxClusterRadius: 42,
+        maxClusterRadius: 10,
         spiderfyOnMaxZoom: true,
         showCoverageOnHover: false,
         iconCreateFunction: (cluster) => {

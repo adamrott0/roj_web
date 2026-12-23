@@ -207,7 +207,7 @@ function createEventCard(event) {
   if (hasCoords) {
     const showOnMapBtn = createElement("button", "event-card__dropdown-item");
     showOnMapBtn.type = "button";
-    showOnMapBtn.innerHTML = `${MAP_SVG} Ukázat na mapě výprav`;
+    showOnMapBtn.innerHTML = `${MAP_SVG} Ukázat na mapě akcí`;
     showOnMapBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       closeAllEventDropdowns();
@@ -554,7 +554,7 @@ async function renderEvents() {
       })
     );
 
-    // 4. Mapa výprav (defaultně zavřená, Leaflet se načítá až po rozbalení)
+    // 4. Mapa akcí (defaultně zavřená, Leaflet se načítá až po rozbalení)
     const tripsMapWidget = createTripsMapWidget({
       events: visibleEvents,
       today,
@@ -568,7 +568,7 @@ async function renderEvents() {
       }
     });
     const mapGroup = createGroupSection({
-      title: "Mapa výprav",
+      title: "Mapa akcí",
       defaultOpen: false,
       contentEl: tripsMapWidget.element
     });

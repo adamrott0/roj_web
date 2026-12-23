@@ -81,10 +81,14 @@
   text-decoration: none;
   overflow-wrap: anywhere;
 }
+a.event-card__location span {
+  text-decoration: underline;
+  text-decoration-thickness: .08em;
+  text-underline-offset: .16em;
+}
 a.event-card__location:hover,
 a.event-card__location:focus-visible {
   color: var(--accent);
-  text-decoration: underline;
 }
 span.event-card__location {
   color: var(--muted);
