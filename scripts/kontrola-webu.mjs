@@ -55,6 +55,46 @@ function escapeHtml(str) {
     .replaceAll("'", "&#39;");
 }
 
+function formatErrorDetail(err) {
+  const base = err?.message || String(err);
+  const causePart = err?.cause?.code || err?.cause?.message || "";
+  if (causePart && !base.includes(causePart)) {
+    return `${base} (${causePart})`;
+  }
+  return base;
+}
+
+const RETRYABLE_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
+
+async function fetchWithRetry(url, options = {}, { attempts = 3, baseDelayMs = 1500, timeoutMs = 20000, label = "HTTP" } = {}) {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const res = await fetch(url, {
+        ...options,
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      if (RETRYABLE_HTTP_STATUSES.has(res.status) && attempt < attempts) {
+        console.warn(`[Retry] ${label} vrátil HTTP ${res.status} (pokus ${attempt}/${attempts}), opakuji…`);
+        await new Promise((r) => setTimeout(r, baseDelayMs * attempt));
+        continue;
+      }
+      return res;
+    } catch (err) {
+      lastErr = err;
+      const detail = formatErrorDetail(err);
+      if (attempt < attempts) {
+        console.warn(`[Retry] ${label} selhal: ${detail} (pokus ${attempt}/${attempts}), opakuji…`);
+        await new Promise((r) => setTimeout(r, baseDelayMs * attempt));
+      } else {
+        const enriched = new Error(detail, { cause: err });
+        throw enriched;
+      }
+    }
+  }
+  throw lastErr || new Error(`${label}: neočekávané selhání fetchWithRetry`);
+}
+
 function base64UrlEncode(input) {
   return Buffer.from(input)
     .toString("base64")
@@ -101,14 +141,18 @@ async function getFirestoreAuth(errors, warnings) {
 
   const sa = JSON.parse(FIREBASE_SERVICE_ACCOUNT);
   const assertion = createServiceAccountJwt(sa);
-  const tokenRes = await fetch(sa.token_uri || "https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      assertion
-    })
-  });
+  const tokenRes = await fetchWithRetry(
+    sa.token_uri || "https://oauth2.googleapis.com/token",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        assertion
+      })
+    },
+    { label: "Google OAuth" }
+  );
   if (!tokenRes.ok) {
     throw new Error(`OAuth token selhal (${tokenRes.status})`);
   }
@@ -127,9 +171,13 @@ async function loadAdminEmails(firestoreAuth, warnings) {
       url.searchParams.set("pageSize", "200");
       if (pageToken) url.searchParams.set("pageToken", pageToken);
 
-      const res = await fetch(url.toString(), {
-        headers: { Authorization: `Bearer ${firestoreAuth.accessToken}` }
-      });
+      const res = await fetchWithRetry(
+        url.toString(),
+        {
+          headers: { Authorization: `Bearer ${firestoreAuth.accessToken}` }
+        },
+        { label: "Firestore admins" }
+      );
       if (!res.ok) {
         throw new Error(`Firestore REST admins vrátil HTTP ${res.status}`);
       }
@@ -144,7 +192,7 @@ async function loadAdminEmails(firestoreAuth, warnings) {
   } catch (err) {
     warnings.push({
       scope: "Firebase nastavení",
-      message: `Nepodařilo se načíst e-maily správců (admins): ${err.message}`
+      message: `Nepodařilo se načíst e-maily správců (admins): ${formatErrorDetail(err)}`
     });
   }
   return parseEmailList(emails);
@@ -165,9 +213,13 @@ async function loadNotificationConfig(firestoreAuth, errors, warnings) {
 
   try {
     const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firestoreAuth.projectId)}/databases/(default)/documents/admin/notifikace`;
-    const docRes = await fetch(docUrl, {
-      headers: { Authorization: `Bearer ${firestoreAuth.accessToken}` }
-    });
+    const docRes = await fetchWithRetry(
+      docUrl,
+      {
+        headers: { Authorization: `Bearer ${firestoreAuth.accessToken}` }
+      },
+      { label: "Firestore admin/notifikace" }
+    );
 
     if (docRes.status === 404) {
       warnings.push({
@@ -207,7 +259,7 @@ async function loadNotificationConfig(firestoreAuth, errors, warnings) {
   } catch (err) {
     errors.push({
       scope: "Firebase nastavení",
-      message: `Nepodařilo se načíst příjemce z Firestore (admin/notifikace): ${err.message}. Zpráva odeslána na záložní FALLBACK_MAIL_TO.`
+      message: `Nepodařilo se načíst příjemce z Firestore (admin/notifikace): ${formatErrorDetail(err)}. Zpráva odeslána na záložní FALLBACK_MAIL_TO.`
     });
   }
 
@@ -232,20 +284,24 @@ async function saveCheckStatus(firestoreAuth, { status, summary, errorsCount = 0
   };
 
   try {
-    const res = await fetch(docUrl, {
-      method: "PATCH",
-      headers: {
-        Authorization: `Bearer ${firestoreAuth.accessToken}`,
-        "Content-Type": "application/json"
+    const res = await fetchWithRetry(
+      docUrl,
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${firestoreAuth.accessToken}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(body)
       },
-      body: JSON.stringify(body)
-    });
+      { label: "Firestore kontrola_webu" }
+    );
     if (!res.ok) {
       const errText = await res.text();
       throw new Error(`Firestore REST PATCH vrátil HTTP ${res.status}: ${errText}`);
     }
   } catch (err) {
-    console.error("Nepodařilo se uložit stav kontroly do Firestore:", err.message || err);
+    console.error("Nepodařilo se uložit stav kontroly do Firestore:", formatErrorDetail(err));
   }
 }
 
@@ -742,14 +798,18 @@ async function sendResendEmail({ recipients, subject, html, attachments }) {
     body.attachments = attachments;
   }
 
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${RESEND_API_KEY}`,
-      "Content-Type": "application/json"
+  const res = await fetchWithRetry(
+    "https://api.resend.com/emails",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${RESEND_API_KEY}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(body)
     },
-    body: JSON.stringify(body)
-  });
+    { label: "Resend API" }
+  );
 
   if (!res.ok) {
     const errText = await res.text();
@@ -773,7 +833,7 @@ async function main() {
     } catch (err) {
       errors.push({
         scope: "Firebase nastavení",
-        message: `Nepodařilo se načíst příjemce z Firestore (admin/notifikace): ${err.message}. Zpráva odeslána na záložní FALLBACK_MAIL_TO.`
+        message: `Nepodařilo se načíst příjemce z Firestore (admin/notifikace): ${formatErrorDetail(err)}. Zpráva odeslána na záložní FALLBACK_MAIL_TO.`
       });
     }
 
@@ -835,8 +895,9 @@ async function main() {
           attachments
         });
       } catch (mailErr) {
-        console.error("Odeslání reportu selhalo:", mailErr.message);
-        errors.push({ scope: "E-mail", message: mailErr.message });
+        const detail = formatErrorDetail(mailErr);
+        console.error("Odeslání reportu selhalo:", detail);
+        errors.push({ scope: "E-mail", message: detail });
       }
     } else {
       console.log("Režim e-mailů je nastaven na 'Jen při chybě nebo varování' a vše je OK – e-mail neodeslán.");

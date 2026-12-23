@@ -4,7 +4,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
   createElement, escapeHtml, formatDateRange, getTodayIso, getSchoolYear, getUniqueSchoolYears,
-  sanitizeFilename, downloadImage, isOfflineError
+  sanitizeFilename, downloadImage, isOfflineError, isValidHttpUrl, hasValidCoords, buildMapyUrl
 } from "./utils.js";
 import {
   GOOGLE_CALENDAR_SUBSCRIBE_URL,
@@ -15,6 +15,7 @@ import {
   shareEvent
 } from "./kalendar.js";
 import { openLightbox } from "./lightbox.js";
+import { createTripsMapWidget } from "./mapa.js";
 
 const CHEVRON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="18" height="18" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>`;
 
@@ -26,9 +27,14 @@ const ICS_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 
 const DOWNLOAD_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>`;
 
+const PIN_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`;
+
+const MAP_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" x2="9" y1="3" y2="18"/><line x1="15" x2="15" y1="6" y2="21"/></svg>`;
+
 let eventsPromise = null;
 let highlightTimer = null;
 let selectPastSchoolYear = null;
+let focusEventOnMap = null;
 let retryEventsOnOnline = false;
 let retryNextEventOnOnline = false;
 
@@ -88,9 +94,12 @@ function fetchEvents() {
 }
 
 function createEventCard(event) {
+  const safeAlbumUrl = isValidHttpUrl(event.albumUrl);
+  const hasCoords = hasValidCoords(event);
+
   const article = createElement("article", "event-card");
   article.id = `akce-${event.id}`;
-  if (!event.flyerUrl) {
+  if (!event.flyerUrl && !safeAlbumUrl) {
     article.classList.add("event-card--no-flyer");
   }
 
@@ -100,6 +109,20 @@ function createEventCard(event) {
   const time = createElement("time", "event-card__date", formatDateRange(event.dateStart, event.dateEnd));
   time.dateTime = event.dateStart;
   details.append(time);
+
+  if (hasCoords) {
+    const locLink = createElement("a", "event-card__location");
+    locLink.href = buildMapyUrl(event.lat, event.lng);
+    locLink.target = "_blank";
+    locLink.rel = "noopener noreferrer";
+    locLink.title = "Otevřít místo v Mapy.com";
+    locLink.innerHTML = `${PIN_SVG}<span>${escapeHtml(event.locationName || "Místo na mapě")}</span>`;
+    details.append(locLink);
+  } else if (event.locationName) {
+    const locSpan = createElement("span", "event-card__location");
+    locSpan.innerHTML = `${PIN_SVG}<span>${escapeHtml(event.locationName)}</span>`;
+    details.append(locSpan);
+  }
 
   if (event.mail) {
     const mail = createElement("a", "event-card__contact", event.mail);
@@ -126,6 +149,14 @@ function createEventCard(event) {
       });
     });
     actions.append(viewBtn);
+  }
+
+  if (safeAlbumUrl) {
+    const albumLink = createElement("a", "event-card__button event-card__button--secondary", "Fotoalbum");
+    albumLink.href = safeAlbumUrl;
+    albumLink.target = "_blank";
+    albumLink.rel = "noopener noreferrer";
+    actions.append(albumLink);
   }
 
   // Tlačítko se třemi tečkami pro další možnosti (sdílení, kalendář, stažení lístečku)
@@ -172,6 +203,18 @@ function createEventCard(event) {
     shareEvent(event);
   });
   dropdown.append(shareBtn);
+
+  if (hasCoords) {
+    const showOnMapBtn = createElement("button", "event-card__dropdown-item");
+    showOnMapBtn.type = "button";
+    showOnMapBtn.innerHTML = `${MAP_SVG} Ukázat na mapě akcí`;
+    showOnMapBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeAllEventDropdowns();
+      focusEventOnMap?.(event.id);
+    });
+    dropdown.append(showOnMapBtn);
+  }
 
   const gcalUrl = buildGoogleCalendarUrl(event);
   if (gcalUrl) {
@@ -471,8 +514,14 @@ async function renderEvents() {
           filterBar.append(btn);
         };
 
-        schoolYears.forEach((sy) => addYearPill(sy, sy));
-        addYearPill("all", "Vše");
+        const pastCountsByYear = new Map();
+        past.forEach((ev) => {
+          const sy = getSchoolYear(ev.dateStart);
+          if (sy) pastCountsByYear.set(sy, (pastCountsByYear.get(sy) || 0) + 1);
+        });
+
+        schoolYears.forEach((sy) => addYearPill(sy, `${sy} (${pastCountsByYear.get(sy) || 0})`));
+        addYearPill("all", `Vše (${past.length})`);
 
         selectPastSchoolYear = (year) => applyYearFilter(year, false);
         applyYearFilter(schoolYears[0], false);
@@ -504,6 +553,39 @@ async function renderEvents() {
         contentEl: calendarWrap
       })
     );
+
+    // 4. Mapa akcí (defaultně zavřená, Leaflet se načítá až po rozbalení)
+    const tripsMapWidget = createTripsMapWidget({
+      events: visibleEvents,
+      today,
+      onOpenFlyer: (ev) => {
+        if (ev?.flyerUrl) {
+          openLightbox({
+            src: ev.flyerUrl,
+            alt: `Lístek akce: ${ev.name}`
+          });
+        }
+      }
+    });
+    const mapGroup = createGroupSection({
+      title: "Mapa akcí",
+      defaultOpen: false,
+      contentEl: tripsMapWidget.element
+    });
+    mapGroup.addEventListener("toggle", () => {
+      if (mapGroup.open) {
+        tripsMapWidget.onExpand();
+      }
+    });
+    container.append(mapGroup);
+
+    focusEventOnMap = async (eventId) => {
+      if (!mapGroup.open) {
+        mapGroup.open = true;
+      }
+      mapGroup.scrollIntoView({ behavior: "smooth", block: "start" });
+      await tripsMapWidget.focusEvent(eventId);
+    };
 
     retryEventsOnOnline = false;
     focusEventFromHash();
