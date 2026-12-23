@@ -2,8 +2,8 @@ name: Denní kontrola webu
 
 on:
   schedule:
-    # Každý den v 00:00 UTC (01:00 zimního / 02:00 letního času)
-    - cron: "0 0 * * *"
+    # Každý den ve 21:38 UTC (22:38 zimního / 23:38 letního času)
+    - cron: "38 21 * * *"
   workflow_run:
     workflows: ["Nasazení webu na GitHub Pages"]
     types: [completed]

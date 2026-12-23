@@ -20,7 +20,7 @@ Web je postavený tak, aby byl rychlý, přehledný, snadno udržovatelný bez b
   - **Cloud Firestore:** NoSQL databáze pro akce, vedení, správce, nastavení oznámení a historii změn (audit log).
   - **Firebase Storage:** Úložiště pro obrázky lístečků k akcím (`listecky/`) a profilové fotky vedoucích (`vedeni/`).
   - **Firebase Cloud Functions (v2):** Denní hlídač chybějících lístečků (`01:00 Europe/Prague`), odesílající souhrnné e-maily přes **Resend API**.
-  - **GitHub Actions + Playwright:** Denní automatická kontrola živého webu (`00:00 UTC`) se screenshoty na desktopu i mobilu a reportem přes Resend API.
+  - **GitHub Actions + Playwright:** Denní automatická kontrola živého webu (`21:38 UTC` + po každém nasazení do `main`) se screenshoty na desktopu i mobilu a reportem přes Resend API.
   - **Firestore & Storage Security Rules:** Serverové zabezpečení v `firebase/firestore.rules` a `firebase/storage.rules`.
 
 ---
@@ -142,7 +142,7 @@ Administrace slouží vedoucím ke správě obsahu webu bez nutnosti upravovat H
 ## 4. Automatické kontroly a e-maily (Resend + Cloud)
 
 1. **Denní kontrola webu (`.github/workflows/kontrola-webu.yml` + `scripts/kontrola-webu.mjs`):**
-   - Spouští se každý den v `00:00 UTC` (1:00 zimního / 2:00 letního času) + ručně v GitHubu v záložce **Actions → Run workflow** (s možností zadat jinou URL).
+   - Spouští se každý den ve `21:38 UTC` (22:38 zimního / 23:38 letního času), automaticky po každém nasazení do `main` + ručně v GitHubu v záložce **Actions → Run workflow** (s možností zadat jinou URL).
    - Kontroluje všech 5 veřejných stránek na desktopu i mobilu, `404`, `robots.txt`, `sitemap.xml`, `site.webmanifest`, data z Firebase a přetékání layoutu. Screenshoty ukládá na 7 dní jako Artifact, při chybě či varování je rovnou přikládá k e-mailu a výsledek posledního běhu zapisuje do `admin/kontrola_webu`.
 2. **Denní hlídač chybějících lístečků (`functions/index.js` + `functions/hlidac-listecku.js`):**
    - Firebase Cloud Function v2 (`01:00 Europe/Prague`, region `europe-west1`).

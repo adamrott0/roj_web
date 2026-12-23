@@ -13,6 +13,7 @@ import { logAction } from "./historie.js";
 const NOTIFICATIONS_DOC_REF = doc(db, "admin", "notifikace");
 const WEB_CHECK_STATUS_REF = doc(db, "admin", "kontrola_webu");
 const FLYER_WATCHDOG_REF = doc(db, "admin", "hlidac_listecku");
+const CHEVRON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>`;
 
 const DEFAULT_CONFIG = {
   weeklyCheckEnabled: true,
@@ -209,6 +210,7 @@ function renderMeta() {
 
 function renderAdminSuggestions(container, listKey, existingEmails, canEdit, sendToAllAdmins) {
   if (!container) return;
+  const wasOpen = container.querySelector("details.admin-email-suggestions__group")?.open === true;
   if (!canEdit || sendToAllAdmins) {
     container.hidden = true;
     container.innerHTML = "";
@@ -228,16 +230,23 @@ function renderAdminSuggestions(container, listKey, existingEmails, canEdit, sen
 
   container.hidden = false;
   container.innerHTML = `
-    <span class="admin-email-suggestions__label">Přidat ze správců:</span>
-    ${available.map((entry) => {
-      const label = formatAdminOptionLabel(entry);
-      return `
-        <div class="admin-email-suggestions__row">
-          <span class="admin-email-suggestions__text">${escapeHtml(label)}</span>
-          <button type="button" class="btn secondary btn-sm" data-add-admin-list="${listKey}" data-add-admin-email="${escapeHtml(entry.email)}">+ Přidat</button>
-        </div>
-      `;
-    }).join("")}
+    <details class="admin-email-suggestions__group"${wasOpen ? " open" : ""}>
+      <summary class="admin-email-suggestions__summary">
+        <span>Přidat ze správců (${available.length})</span>
+        <span class="admin-email-suggestions__icon" aria-hidden="true">${CHEVRON_SVG}</span>
+      </summary>
+      <div class="admin-email-suggestions__list">
+        ${available.map((entry) => {
+          const label = formatAdminOptionLabel(entry);
+          return `
+            <div class="admin-email-suggestions__row">
+              <span class="admin-email-suggestions__text">${escapeHtml(label)}</span>
+              <button type="button" class="btn secondary btn-sm" data-add-admin-list="${listKey}" data-add-admin-email="${escapeHtml(entry.email)}">+ Přidat</button>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    </details>
   `;
 }
 
@@ -327,7 +336,7 @@ function renderWebCheckLastRun(statusData) {
     weeklyLastRunEl.classList.toggle("is-warning", statusData.lastStatus === "warning");
     weeklyLastRunEl.hidden = false;
   } else {
-    weeklyLastRunEl.textContent = "Automatická kontrola zatím neproběhla (čeká na první noční běh kolem 1:00).";
+    weeklyLastRunEl.textContent = "Automatická kontrola zatím neproběhla (čeká na první běh kolem 22:38).";
     weeklyLastRunEl.classList.remove("is-error", "is-warning");
     weeklyLastRunEl.hidden = false;
   }
