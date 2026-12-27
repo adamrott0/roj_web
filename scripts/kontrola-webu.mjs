@@ -40,6 +40,7 @@ const FIREBASE_APP_HOSTS = new Set([
 const PAGES = [
   { slug: "uvod", name: "Úvod", path: "/" },
   { slug: "akce", name: "Akce", path: "/akce/" },
+  { slug: "aktuality", name: "Aktuality", path: "/aktuality/" },
   { slug: "fotogalerie", name: "Fotogalerie", path: "/fotogalerie/" },
   { slug: "letni-tabor", name: "Letní tábor", path: "/letni-tabor/" },
   { slug: "kontakt", name: "Vedení a kontakt", path: "/kontakt/" }
@@ -540,6 +541,26 @@ async function runPageSpecificChecks(page, pageDef, scope, errors, warnings, emb
     const calBox = calOk ? await calIframe.boundingBox() : null;
     if (!calOk || !calBox || calBox.width < 200 || calBox.height < 200) {
       errors.push({ scope, message: "Chybí nebo je skrytý vložený Google Kalendář (<iframe>)." });
+    }
+
+    await page.waitForFunction(() => {
+      const el = document.querySelector("[data-news-home]");
+      return el && !el.textContent.includes("Načítám");
+    }, { timeout: 15000 });
+    const newsErr = await page.locator("[data-news-home] .is-error").count();
+    if (newsErr > 0) {
+      const errText = await page.locator("[data-news-home] .is-error").first().innerText();
+      errors.push({ scope, message: `Chyba načtení aktualit na úvodu: ${errText}` });
+    }
+  } else if (pageDef.slug === "aktuality") {
+    await page.waitForFunction(() => {
+      const box = document.querySelector("#aktuality-seznam");
+      return box && !box.textContent.includes("Načítám");
+    }, { timeout: 15000 });
+    const statusErr = await page.locator("#aktuality-seznam .data-status.is-error").count();
+    if (statusErr > 0) {
+      const errText = await page.locator("#aktuality-seznam .data-status.is-error").first().innerText();
+      errors.push({ scope, message: `Chyba načtení aktualit z Firebase: ${errText}` });
     }
   } else if (pageDef.slug === "akce") {
     await page.waitForFunction(() => {

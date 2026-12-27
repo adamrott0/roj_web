@@ -20,8 +20,12 @@ export function initSharedModals() {
   });
 }
 
-export function confirmAction(title, text) {
+export function confirmAction(title, text, options = {}) {
   return new Promise((resolve) => {
+    const {
+      confirmLabel = "Potvrdit",
+      confirmVariant = "danger"
+    } = options;
     const modal = document.getElementById("confirm-modal");
     const titleEl = document.getElementById("confirm-modal-title");
     const textEl = document.getElementById("confirm-modal-text");
@@ -32,12 +36,22 @@ export function confirmAction(title, text) {
       return resolve(window.confirm(`${title}\n\n${text}`));
     }
 
+    const prevLabel = confirmBtn ? confirmBtn.textContent : "Potvrdit";
+    const hadDanger = confirmBtn ? confirmBtn.classList.contains("danger") : true;
     if (titleEl) titleEl.textContent = title;
     if (textEl) textEl.textContent = text;
+    if (confirmBtn) {
+      confirmBtn.textContent = confirmLabel;
+      confirmBtn.classList.toggle("danger", confirmVariant !== "primary");
+    }
     openModal(modal);
 
     const cleanup = (result) => {
       closeModal(modal);
+      if (confirmBtn) {
+        confirmBtn.textContent = prevLabel;
+        confirmBtn.classList.toggle("danger", hadDanger);
+      }
       cancelBtn?.removeEventListener("click", onCancel);
       confirmBtn?.removeEventListener("click", onConfirm);
       document.removeEventListener("keydown", onKeyDown);

@@ -11,6 +11,7 @@ import { openModal, closeModal } from "./lightbox.js";
 import { initSharedModals, confirmAction } from "./admin/dialogy.js";
 import { safeDeleteStorageFile } from "./admin/obrazky.js";
 import { initEvents, loadEvents, renderEvents } from "./admin/akce.js";
+import { initNews, loadNews, renderNews } from "./admin/aktuality.js";
 import { initLeaders, loadLeaders, renderLeaders } from "./admin/vedeni.js";
 import { initAdmins, loadAdmins } from "./admin/spravci.js";
 import {
@@ -37,19 +38,23 @@ const CLEAR_TEST_BTN_LABEL = "Smazat testovací data";
 let clearBtnResetTimer = null;
 const clearTestModal = document.getElementById("clear-test-data-modal");
 const clearTestAkceInput = document.getElementById("clear-test-akce");
+const clearTestAktualityInput = document.getElementById("clear-test-aktuality");
 const clearTestVedeniInput = document.getElementById("clear-test-vedeni");
 const clearTestAkceCount = document.getElementById("clear-test-akce-count");
+const clearTestAktualityCount = document.getElementById("clear-test-aktuality-count");
 const clearTestVedeniCount = document.getElementById("clear-test-vedeni-count");
 const clearTestCloseBtn = document.getElementById("close-clear-test-modal-btn");
 const clearTestCancelBtn = document.getElementById("clear-test-cancel-btn");
 const clearTestConfirmBtn = document.getElementById("clear-test-confirm-btn");
 
 const tabBtnAkce = document.getElementById("tab-btn-akce");
+const tabBtnAktuality = document.getElementById("tab-btn-aktuality");
 const tabBtnVedeni = document.getElementById("tab-btn-vedeni");
 const tabBtnAdmins = document.getElementById("tab-btn-admins");
 const tabBtnOznameni = document.getElementById("tab-btn-oznameni");
 const tabBtnLog = document.getElementById("tab-btn-log");
 const viewAkce = document.getElementById("view-akce");
+const viewAktuality = document.getElementById("view-aktuality");
 const viewVedeni = document.getElementById("view-vedeni");
 const viewAdmins = document.getElementById("view-admins");
 const viewOznameni = document.getElementById("view-oznameni");
@@ -69,6 +74,7 @@ function syncTestingButtonsVisibility() {
 
 function switchTab(tabName) {
   const isAkce = tabName === "akce";
+  const isAktuality = tabName === "aktuality";
   const isVedeni = tabName === "vedeni";
   const isAdmins = tabName === "admins";
   const isOznameni = tabName === "oznameni";
@@ -77,6 +83,10 @@ function switchTab(tabName) {
   tabBtnAkce?.classList.toggle("is-active", isAkce);
   tabBtnAkce?.setAttribute("aria-selected", isAkce ? "true" : "false");
   if (viewAkce) viewAkce.hidden = !isAkce;
+
+  tabBtnAktuality?.classList.toggle("is-active", isAktuality);
+  tabBtnAktuality?.setAttribute("aria-selected", isAktuality ? "true" : "false");
+  if (viewAktuality) viewAktuality.hidden = !isAktuality;
 
   tabBtnVedeni?.classList.toggle("is-active", isVedeni);
   tabBtnVedeni?.setAttribute("aria-selected", isVedeni ? "true" : "false");
@@ -105,6 +115,7 @@ function switchTab(tabName) {
 
 initSharedModals();
 initEvents();
+initNews();
 initLeaders();
 initNotifications({
   onNotificationsChanged: () => {
@@ -118,12 +129,14 @@ initAdmins({
     refreshNotificationSuggestions();
     refreshNotificationPermissions();
     if (state.cachedEvents.length) renderEvents();
+    if (state.cachedNews.length) renderNews();
     if (state.cachedLeaders.length) renderLeaders();
     if (state.cachedLogs.length) renderLogs();
   }
 });
 
 tabBtnAkce?.addEventListener("click", () => switchTab("akce"));
+tabBtnAktuality?.addEventListener("click", () => switchTab("aktuality"));
 tabBtnVedeni?.addEventListener("click", () => switchTab("vedeni"));
 tabBtnAdmins?.addEventListener("click", () => switchTab("admins"));
 tabBtnOznameni?.addEventListener("click", () => switchTab("oznameni"));
@@ -191,17 +204,19 @@ async function clearTestCollection(baseName, storagePathField) {
 
 function openClearTestModal() {
   return new Promise((resolve) => {
-    if (!clearTestModal || !clearTestAkceInput || !clearTestVedeniInput || !clearTestConfirmBtn) {
+    if (!clearTestModal || !clearTestAkceInput || !clearTestAktualityInput || !clearTestVedeniInput || !clearTestConfirmBtn) {
       return resolve(null);
     }
 
     clearTestAkceInput.checked = true;
+    clearTestAktualityInput.checked = true;
     clearTestVedeniInput.checked = true;
     if (clearTestAkceCount) clearTestAkceCount.textContent = `(${state.cachedEvents.length})`;
+    if (clearTestAktualityCount) clearTestAktualityCount.textContent = `(${state.cachedNews.length})`;
     if (clearTestVedeniCount) clearTestVedeniCount.textContent = `(${state.cachedLeaders.length})`;
 
     const syncConfirmDisabled = () => {
-      clearTestConfirmBtn.disabled = !clearTestAkceInput.checked && !clearTestVedeniInput.checked;
+      clearTestConfirmBtn.disabled = !clearTestAkceInput.checked && !clearTestAktualityInput.checked && !clearTestVedeniInput.checked;
     };
     syncConfirmDisabled();
     openModal(clearTestModal);
@@ -209,6 +224,7 @@ function openClearTestModal() {
     const cleanup = (result) => {
       closeModal(clearTestModal);
       clearTestAkceInput.removeEventListener("change", syncConfirmDisabled);
+      clearTestAktualityInput.removeEventListener("change", syncConfirmDisabled);
       clearTestVedeniInput.removeEventListener("change", syncConfirmDisabled);
       clearTestCloseBtn?.removeEventListener("click", onCancel);
       clearTestCancelBtn?.removeEventListener("click", onCancel);
@@ -221,9 +237,10 @@ function openClearTestModal() {
     const onCancel = () => cleanup(null);
     const onConfirm = () => {
       const akce = clearTestAkceInput.checked;
+      const aktuality = clearTestAktualityInput.checked;
       const vedeni = clearTestVedeniInput.checked;
-      if (!akce && !vedeni) return;
-      cleanup({ akce, vedeni });
+      if (!akce && !aktuality && !vedeni) return;
+      cleanup({ akce, aktuality, vedeni });
     };
     const onKeyDown = (e) => {
       if (e.key === "Escape") cleanup(null);
@@ -233,6 +250,7 @@ function openClearTestModal() {
     };
 
     clearTestAkceInput.addEventListener("change", syncConfirmDisabled);
+    clearTestAktualityInput.addEventListener("change", syncConfirmDisabled);
     clearTestVedeniInput.addEventListener("change", syncConfirmDisabled);
     clearTestCloseBtn?.addEventListener("click", onCancel);
     clearTestCancelBtn?.addEventListener("click", onCancel);
@@ -247,7 +265,7 @@ clearTestDataBtn?.addEventListener("click", async () => {
   if (!isTesting || !state.currentUser || !isCurrentUserSuperadmin()) return;
 
   const selection = await openClearTestModal();
-  if (!selection || (!selection.akce && !selection.vedeni)) return;
+  if (!selection || (!selection.akce && !selection.aktuality && !selection.vedeni)) return;
 
   clearTimeout(clearBtnResetTimer);
   clearTestDataBtn.disabled = true;
@@ -256,8 +274,9 @@ clearTestDataBtn?.addEventListener("click", async () => {
 
   let clearedOk = false;
   try {
-    const [akceCount, vedeniCount] = await Promise.all([
+    const [akceCount, aktualityCount, vedeniCount] = await Promise.all([
       selection.akce ? clearTestCollection("akce", "flyerPath") : Promise.resolve(null),
+      selection.aktuality ? clearTestCollection("aktuality", null) : Promise.resolve(null),
       selection.vedeni ? clearTestCollection("vedeni", "photoPath") : Promise.resolve(null)
     ]);
 
@@ -266,6 +285,10 @@ clearTestDataBtn?.addEventListener("click", async () => {
     if (akceCount !== null) {
       summaryParts.push(`${akceCount} akcí`);
       changes.push(`Akce: smazáno ${akceCount} záznamů z test_akce`);
+    }
+    if (aktualityCount !== null) {
+      summaryParts.push(`${aktualityCount} aktualit`);
+      changes.push(`Aktuality: smazáno ${aktualityCount} záznamů z test_aktuality`);
     }
     if (vedeniCount !== null) {
       summaryParts.push(`${vedeniCount} vedoucích`);
@@ -282,6 +305,7 @@ clearTestDataBtn?.addEventListener("click", async () => {
 
     await Promise.all([
       selection.akce ? loadEvents() : Promise.resolve(),
+      selection.aktuality ? loadNews() : Promise.resolve(),
       selection.vedeni ? loadLeaders() : Promise.resolve(),
       (viewLog && !viewLog.hidden) || state.cachedLogs.length > 0 ? loadLogs() : Promise.resolve()
     ]);
@@ -308,7 +332,7 @@ syncTestDataBtn?.addEventListener("click", async () => {
 
   const ok = await confirmAction(
     "Nakopírovat ostrá data do testu?",
-    "Stávající záznamy v testovacích kolekcích (test_akce a test_vedeni) budou nahrazeny čerstvou kopií ostrých dat. Ostrá databáze ani nahrané obrázky ve Storage se nijak nezmění."
+    "Stávající záznamy v testovacích kolekcích (test_akce, test_aktuality a test_vedeni) budou nahrazeny čerstvou kopií ostrých dat. Ostrá databáze ani nahrané obrázky ve Storage se nijak nezmění."
   );
   if (!ok) return;
 
@@ -318,27 +342,30 @@ syncTestDataBtn?.addEventListener("click", async () => {
 
   let copiedOk = false;
   try {
-    const [akceCount, vedeniCount] = await Promise.all([
+    const [akceCount, aktualityCount, vedeniCount] = await Promise.all([
       copyProdCollectionToTest("akce", "flyerPath"),
+      copyProdCollectionToTest("aktuality", null),
       copyProdCollectionToTest("vedeni", "photoPath")
     ]);
     await logAction(
       "update",
       "system",
       "Synchronizace testovacích dat",
-      `Nakopírováno z ostré databáze (${akceCount} akcí, ${vedeniCount} vedoucích)`,
+      `Nakopírováno z ostré databáze (${akceCount} akcí, ${aktualityCount} aktualit, ${vedeniCount} vedoucích)`,
       [
         `Akce: nakopírováno ${akceCount} záznamů do test_akce`,
+        `Aktuality: nakopírováno ${aktualityCount} záznamů do test_aktuality`,
         `Vedení: nakopírováno ${vedeniCount} záznamů do test_vedeni`
       ]
     );
     await Promise.all([
       loadEvents(),
+      loadNews(),
       loadLeaders(),
       (viewLog && !viewLog.hidden) || state.cachedLogs.length > 0 ? loadLogs() : Promise.resolve()
     ]);
     copiedOk = true;
-    syncTestDataBtn.textContent = `Nakopírováno ✓ (${akceCount} akcí, ${vedeniCount} vedoucích)`;
+    syncTestDataBtn.textContent = `Nakopírováno ✓ (${akceCount} akcí, ${aktualityCount} aktualit, ${vedeniCount} vedoucích)`;
     syncBtnResetTimer = setTimeout(() => {
       syncTestDataBtn.textContent = SYNC_TEST_BTN_LABEL;
     }, 3500);
@@ -400,7 +427,7 @@ async function handleAuthenticatedUser(user) {
 
   await Promise.all([loadAdmins(), loadNotifications()]);
   syncTestingButtonsVisibility();
-  await Promise.all([loadEvents(), loadLeaders()]);
+  await Promise.all([loadEvents(), loadNews(), loadLeaders()]);
 }
 
 document.getElementById("login-btn")?.addEventListener("click", async () => {

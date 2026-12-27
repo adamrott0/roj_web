@@ -19,10 +19,26 @@ rules_version = '2';
 //   - createdAt: timestamp (povinné, neměnné)
 //   - userEmail: string (povinné, 3–254 znaků, na create shodné s přihlášeným uživatelem, neměnné)
 //   - action: string (povinné, 'create' | 'update' | 'delete')
-//   - targetType: string (povinné, 'akce' | 'vedeni' | 'admin' | 'oznameni' | 'system')
+//   - targetType: string (povinné, 'akce' | 'vedeni' | 'aktuality' | 'admin' | 'oznameni' | 'system')
 //   - targetName: string (volitelné, max 500 znaků)
 //   - details: string (volitelné, max 5000 znaků)
 //   - changes: list (volitelné, max 100 položek)
+//
+// Kolekce: aktuality, test_aktuality
+// ID dokumentu: {docId} (automaticky generované nebo zkopírované z produkce)
+// Pole:
+//   - title: string (povinné, 1–300 znaků)
+//   - body: string (povinné, 1–10000 znaků)
+//   - important: bool (povinné)
+//   - expiresAt: string (volitelné, prázdný řetězec nebo YYYY-MM-DD)
+//   - linkText: string (volitelné, max 200 znaků)
+//   - linkUrl: string (volitelné, prázdný řetězec nebo http/https URL, max 2000 znaků)
+//   - hide: bool (povinné)
+//   - createdAt: timestamp (povinné, neměnné)
+//   - createdBy: string (volitelné, max 254 znaků, neměnné)
+//   - editedAt: timestamp (volitelné)
+//   - editedBy: string (volitelné, max 254 znaků)
+//   - veřejně čitelné pro prezentaci na webu, zápis a mazání pouze pro ověřené správce (isAdmin)
 //
 // Kolekce: akce, test_akce, vedeni, test_vedeni, tabor, test_tabor
 //   - veřejně čitelné pro prezentaci na webu, zápis pouze pro ověřené správce (isAdmin)
@@ -90,6 +106,12 @@ service cloud.firestore {
             && request.resource.data[field].size() <= maxLen);
     }
 
+    // Základní validace formátu URL (pouze http:// nebo https://)
+    function isValidUrl(url) {
+      return url is string
+        && (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
     // Validace seznamu s omezením počtu prvků
     function isValidList(list, maxSize) {
       return list is list && list.size() <= maxSize;
@@ -125,10 +147,39 @@ service cloud.firestore {
         && data.userEmail.size() >= 3
         && data.userEmail.size() <= 254
         && data.action in ['create', 'update', 'delete']
-        && data.targetType in ['akce', 'vedeni', 'admin', 'oznameni', 'system']
+        && data.targetType in ['akce', 'vedeni', 'aktuality', 'admin', 'oznameni', 'system']
         && isValidOptionalString('targetName', 0, 500)
         && isValidOptionalString('details', 0, 5000)
         && (!('changes' in data) || isValidList(data.changes, 100));
+    }
+
+    // Validace dokumentu aktuality v kolekcích aktuality a test_aktuality
+    function isValidAktualita() {
+      let data = request.resource.data;
+      return hasRequiredFields(['title', 'body', 'important', 'hide', 'createdAt'])
+        && hasOnlyAllowedFields([
+          'title', 'body', 'important', 'expiresAt',
+          'linkText', 'linkUrl', 'hide',
+          'createdAt', 'createdBy', 'editedAt', 'editedBy'
+        ])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 300
+        && data.body is string && data.body.size() > 0 && data.body.size() <= 10000
+        && data.important is bool
+        && data.hide is bool
+        && (!('expiresAt' in data) || (
+          data.expiresAt is string
+          && (data.expiresAt == '' || data.expiresAt.matches("^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$"))
+        ))
+        && isValidOptionalString('linkText', 0, 200)
+        && (!('linkUrl' in data) || (
+          data.linkUrl is string
+          && data.linkUrl.size() <= 2000
+          && (data.linkUrl == '' || isValidUrl(data.linkUrl))
+        ))
+        && data.createdAt is timestamp
+        && isValidOptionalString('createdBy', 0, 254)
+        && (!('editedAt' in data) || data.editedAt is timestamp)
+        && isValidOptionalString('editedBy', 0, 254);
     }
 
     // ===============================================================
@@ -162,6 +213,25 @@ service cloud.firestore {
     // Vedení (produkční i testovací)
     match /vedeni/{docId} { allow read: if true; allow write: if isAdmin(); }
     match /test_vedeni/{docId} { allow read: if true; allow write: if isAdmin(); }
+
+    // Aktuality (produkční i testovací)
+    match /aktuality/{docId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidAktualita();
+      allow update: if isAdmin()
+        && isValidAktualita()
+        && areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
+      allow delete: if isAdmin();
+    }
+
+    match /test_aktuality/{docId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidAktualita();
+      allow update: if isAdmin()
+        && isValidAktualita()
+        && areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
+      allow delete: if isAdmin();
+    }
 
     // Obsah webu a tábora (produkční i testovací)
     match /tabor/{docId} { allow read: if true; allow write: if isAdmin(); }

@@ -17,6 +17,7 @@ const LOGS_PAGE_SIZE = 10;
 const LOGS_FILTER_BATCH_SIZE = 25;
 const TARGET_TYPE_LABELS = {
   akce: "Akce",
+  aktuality: "Aktuality",
   vedeni: "Vedení",
   admin: "Správci",
   oznameni: "Oznámení",
@@ -424,6 +425,7 @@ function showLogDetail(logItem) {
   if (!logDetailModal || !logItem) return;
   const targetLabelMap = {
     akce: "akce",
+    aktuality: "aktuality",
     vedeni: "vedoucího",
     admin: "správce",
     oznameni: "oznámení",
