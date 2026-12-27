@@ -77,13 +77,6 @@
 .next-event__link:hover span,
 .next-event__link:focus-visible span { transform: translateX(4px); }
 
-.camp-text-justify {
-  text-align: justify;
-  text-justify: inter-word;
-  hyphens: auto;
-  -webkit-hyphens: auto;
-}
-
 .about-section { max-width: 64rem; }
 .about-section h2 { max-width: none; margin: 0 0 .65rem; }
 .about-lead {
@@ -270,13 +263,83 @@
 /* ==========================================================================
    Letní tábor + tajný noční pohled do Vlčí jámy
    ========================================================================== */
-[data-page="camp"] main { padding-bottom: 2rem; }
-[data-page="camp"] main section { margin-bottom: 1.25rem; }
-[data-page="camp"] main h1 { margin-top: .8rem; margin-bottom: .5rem; }
-[data-page="camp"] .camp-info-title { text-align: center; }
-[data-page="camp"] .camp-download { display: block; width: fit-content; margin: .6rem auto; }
-[data-page="camp"] main hr { margin: 1rem auto; }
-[data-page="camp"] main p { margin-top: .4rem; margin-bottom: .4rem; }
+.camp-current-section,
+.camp-about-section,
+.camp-map-section {
+  max-width: 64rem;
+}
+.camp-current-section h2,
+.camp-about-section h2,
+.camp-map-section h2 {
+  max-width: none;
+  margin: 0 0 .75rem;
+}
+.camp-current-box {
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  background: var(--moss);
+}
+.camp-current-box p {
+  max-width: none;
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.05rem;
+  line-height: 1.6;
+}
+.camp-lead {
+  max-width: 58rem;
+  margin: 0 0 1.25rem;
+  color: var(--ink);
+  font-size: 1.06rem;
+  line-height: 1.65;
+}
+.camp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.camp-card {
+  display: flex;
+  flex-direction: column;
+  gap: .7rem;
+  padding: 1.25rem 1.4rem;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+}
+.camp-card h3 {
+  max-width: none;
+  margin: 0;
+  font-size: 1.2rem;
+  color: var(--forest);
+}
+.camp-card p {
+  max-width: none;
+  margin: 0;
+  color: var(--ink);
+  line-height: 1.6;
+}
+.camp-map-section {
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+.camp-map-section h2 {
+  text-align: center;
+  margin-bottom: 1.15rem;
+}
+.camp-map-section iframe {
+  display: block;
+  width: 100%;
+  min-height: 24rem;
+  border-radius: .5rem;
+}
+
+@media (max-width: 44rem) {
+  .camp-current-box { padding: 1rem 1.15rem; }
+  .camp-grid { grid-template-columns: 1fr; }
+  .camp-card { padding: 1.05rem 1.15rem; }
+}
 
 @font-face {
   font-family: "ROJ ASCII Mono";
