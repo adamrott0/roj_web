@@ -13,14 +13,29 @@ const GITHUB_RUN_URL = (process.env.GITHUB_RUN_URL || "").trim();
 
 const SCREENSHOTS_DIR = path.resolve("artifacts/screenshots");
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const THIRD_PARTY_HOSTS = [
-  "rajce.idnes.cz",
-  "rajce.net",
-  "calendar.google.com",
-  "google.com",
-  "googleusercontent.com",
-  "doubleclick.net"
-];
+
+const SITE_PARSED = new URL(SITE_URL);
+const SITE_HOST = SITE_PARSED.hostname.toLowerCase();
+const SITE_APEX_HOST = SITE_HOST.replace(/^www\./, "");
+
+const GOOGLE_CALENDAR_ICAL_URL =
+  "https://calendar.google.com/calendar/ical/c_fda25uk1ll4t7rj9832db4rbo0%40group.calendar.google.com/public/basic.ics";
+const GOOGLE_CALENDAR_EMBED_PREFIX = "https://calendar.google.com/calendar/embed";
+const GOOGLE_MAPS_EMBED_URL =
+  "https://www.google.com/maps/d/embed?mid=1FAmXWEym23zbm3VaTwwA1OLqigcJ5_Ja&ehbc=2E312F";
+const GOOGLE_MAPS_EMBED_PREFIX = "https://www.google.com/maps/d/embed";
+const RAJCE_GALLERY_URL = "https://rojifoto.rajce.idnes.cz/";
+const RAJCE_EMBED_PREFIX = "https://rojifoto.rajce.idnes.cz/?insert=js";
+
+const BROWSER_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+const FIREBASE_APP_HOSTS = new Set([
+  "firestore.googleapis.com",
+  "firebasestorage.googleapis.com",
+  "identitytoolkit.googleapis.com",
+  "securetoken.googleapis.com"
+]);
 
 const PAGES = [
   { slug: "uvod", name: "Úvod", path: "/" },
@@ -305,17 +320,28 @@ async function saveCheckStatus(firestoreAuth, { status, summary, errorsCount = 0
   }
 }
 
-function isThirdPartyUrl(urlString) {
+function isOwnResourceUrl(urlString) {
   try {
     const parsed = new URL(urlString);
     const host = parsed.hostname.toLowerCase();
-    if (host === "www.gstatic.com" || host === "gstatic.com") {
-      return !parsed.pathname.startsWith("/firebasejs/");
+    if (host === SITE_HOST || host === SITE_APEX_HOST || host === `www.${SITE_APEX_HOST}`) {
+      return true;
     }
-    return THIRD_PARTY_HOSTS.some((tp) => host === tp || host.endsWith(`.${tp}`));
+    if ((host === "www.gstatic.com" || host === "gstatic.com") && parsed.pathname.startsWith("/firebasejs/")) {
+      return true;
+    }
+    return FIREBASE_APP_HOSTS.has(host);
   } catch {
     return false;
   }
+}
+
+function isMainEmbedUrl(urlString) {
+  return (
+    urlString.startsWith(GOOGLE_CALENDAR_EMBED_PREFIX) ||
+    urlString.startsWith(GOOGLE_MAPS_EMBED_PREFIX) ||
+    urlString.startsWith(RAJCE_EMBED_PREFIX)
+  );
 }
 
 async function checkTechnicalFiles(errors) {
@@ -377,7 +403,126 @@ async function checkTechnicalFiles(errors) {
   return results;
 }
 
-async function runPageSpecificChecks(page, pageDef, scope, errors) {
+async function checkExternalEmbeds(warnings) {
+  const results = [];
+  const commonHeaders = {
+    "User-Agent": BROWSER_USER_AGENT,
+    "Accept-Language": "cs-CZ,cs;q=0.9"
+  };
+
+  // 1. Google Kalendář (veřejný iCal feed)
+  try {
+    const res = await fetchWithRetry(
+      GOOGLE_CALENDAR_ICAL_URL,
+      { headers: commonHeaders, redirect: "follow" },
+      { attempts: 3, timeoutMs: 15000, label: "Google Kalendář iCal" }
+    );
+    if (!res.ok) {
+      const detail = `HTTP ${res.status}`;
+      warnings.push({
+        scope: "Google Kalendář",
+        message: `Veřejný iCal feed není dostupný (${detail}) – zkontroluj, jestli je kalendář veřejný.`
+      });
+      results.push({ name: "Google Kalendář", status: "warning", detail });
+    } else {
+      const text = await res.text();
+      if (text.includes("BEGIN:VCALENDAR") && text.includes("END:VCALENDAR")) {
+        results.push({ name: "Google Kalendář", status: "ok", detail: "OK (veřejný feed dostupný)" });
+      } else {
+        const detail = "Neplatný obsah iCal feedu";
+        warnings.push({
+          scope: "Google Kalendář",
+          message: "Odpověď iCal feedu neobsahuje platný kalendář (chybí BEGIN:VCALENDAR / END:VCALENDAR)."
+        });
+        results.push({ name: "Google Kalendář", status: "warning", detail });
+      }
+    }
+  } catch (err) {
+    const detail = formatErrorDetail(err);
+    warnings.push({ scope: "Google Kalendář", message: `Nepodařilo se ověřit veřejný iCal feed: ${detail}` });
+    results.push({ name: "Google Kalendář", status: "warning", detail });
+  }
+
+  // 2. Fotogalerie Rajče
+  try {
+    const res = await fetchWithRetry(
+      RAJCE_GALLERY_URL,
+      { headers: commonHeaders, redirect: "follow" },
+      { attempts: 2, timeoutMs: 15000, label: "Fotogalerie Rajče" }
+    );
+    if (res.ok) {
+      const text = await res.text();
+      if (/rajce|rojifoto/i.test(text)) {
+        results.push({ name: "Fotogalerie Rajče", status: "ok", detail: "OK (galerie dostupná)" });
+      } else {
+        const detail = "Neočekávaný obsah stránky";
+        warnings.push({
+          scope: "Fotogalerie Rajče",
+          message: `${RAJCE_GALLERY_URL} vrátilo HTTP ${res.status}, ale obsah nevypadá jako galerie Rajče.`
+        });
+        results.push({ name: "Fotogalerie Rajče", status: "warning", detail });
+      }
+    } else if (res.status === 404 || res.status === 410 || res.status >= 500) {
+      const detail = `HTTP ${res.status}`;
+      warnings.push({
+        scope: "Fotogalerie Rajče",
+        message: `${RAJCE_GALLERY_URL} vrátilo ${detail}.`
+      });
+      results.push({ name: "Fotogalerie Rajče", status: "warning", detail });
+    } else if (res.status === 403) {
+      console.log(`[Info] Fotogalerie Rajče vrátila HTTP 403 z cloudové IP GitHubu.`);
+      results.push({
+        name: "Fotogalerie Rajče",
+        status: "info",
+        detail: "Blokováno WAF z cloudové IP GitHubu"
+      });
+    } else {
+      const detail = `HTTP ${res.status}`;
+      warnings.push({
+        scope: "Fotogalerie Rajče",
+        message: `${RAJCE_GALLERY_URL} vrátilo neočekávaný status ${detail}.`
+      });
+      results.push({ name: "Fotogalerie Rajče", status: "warning", detail });
+    }
+  } catch (err) {
+    console.log(`[Info] Fotogalerie Rajče není dostupná z cloudové IP GitHubu: ${formatErrorDetail(err)}`);
+    results.push({
+      name: "Fotogalerie Rajče",
+      status: "info",
+      detail: "Blokováno WAF z cloudové IP GitHubu"
+    });
+  }
+
+  // 3. Mapa tábora (Google Mapy)
+  try {
+    const res = await fetchWithRetry(
+      GOOGLE_MAPS_EMBED_URL,
+      { headers: commonHeaders, redirect: "follow" },
+      { attempts: 2, timeoutMs: 15000, label: "Mapa tábora (Google Mapy)" }
+    );
+    if (res.ok) {
+      results.push({ name: "Mapa tábora (Google Mapy)", status: "ok", detail: "OK" });
+    } else {
+      const detail = `HTTP ${res.status}`;
+      warnings.push({
+        scope: "Mapa tábora (Google Mapy)",
+        message: `Vložená mapa tábora vrátila ${detail}.`
+      });
+      results.push({ name: "Mapa tábora (Google Mapy)", status: "warning", detail });
+    }
+  } catch (err) {
+    const detail = formatErrorDetail(err);
+    warnings.push({
+      scope: "Mapa tábora (Google Mapy)",
+      message: `Nepodařilo se ověřit vloženou mapu tábora: ${detail}`
+    });
+    results.push({ name: "Mapa tábora (Google Mapy)", status: "warning", detail });
+  }
+
+  return results;
+}
+
+async function runPageSpecificChecks(page, pageDef, scope, errors, warnings, embedState) {
   if (pageDef.slug === "uvod") {
     await page.waitForFunction(() => {
       const el = document.querySelector("[data-next-event]");
@@ -388,6 +533,13 @@ async function runPageSpecificChecks(page, pageDef, scope, errors) {
     const hasErr = await page.locator(".next-event .is-error").count();
     if (!nextText.trim() || hasErr > 0) {
       errors.push({ scope, message: `Nejbližší akce na úvodu se nenačetla správně: "${nextText}"` });
+    }
+
+    const calIframe = page.locator('iframe[src*="calendar.google.com/calendar/embed"]').first();
+    const calOk = (await calIframe.count()) > 0 && (await calIframe.isVisible());
+    const calBox = calOk ? await calIframe.boundingBox() : null;
+    if (!calOk || !calBox || calBox.width < 200 || calBox.height < 200) {
+      errors.push({ scope, message: "Chybí nebo je skrytý vložený Google Kalendář (<iframe>)." });
     }
   } else if (pageDef.slug === "akce") {
     await page.waitForFunction(() => {
@@ -431,6 +583,30 @@ async function runPageSpecificChecks(page, pageDef, scope, errors) {
       }, { timeout: 10000 });
       await page.keyboard.press("Escape");
       await page.waitForSelector("#image-modal", { state: "hidden", timeout: 4000 });
+    }
+  } else if (pageDef.slug === "fotogalerie") {
+    const scriptCount = await page.locator('script[src*="rojifoto.rajce.idnes.cz"]').count();
+    if (scriptCount === 0) {
+      errors.push({ scope, message: "Na stránce Fotogalerie chybí vkládací skript Rajčete." });
+      return;
+    }
+    if (!embedState.rajceBlockedByWaf && embedState.rajceScriptOk) {
+      try {
+        await page.waitForFunction(() => {
+          const section = document.querySelector("main .content-section");
+          if (!section) return false;
+          return Boolean(section.querySelector(".rajce-albums-view") || section.querySelector('a[href*="rajce"]'));
+        }, { timeout: 4000 });
+      } catch {
+        warnings.push({ scope, message: "Skript Rajčete se načetl, ale nevykreslil žádná alba." });
+      }
+    }
+  } else if (pageDef.slug === "letni-tabor") {
+    const mapIframe = page.locator('iframe[src*="google.com/maps/d/embed"]').first();
+    const mapOk = (await mapIframe.count()) > 0 && (await mapIframe.isVisible());
+    const mapBox = mapOk ? await mapIframe.boundingBox() : null;
+    if (!mapOk || !mapBox || mapBox.width < 200 || mapBox.height < 200) {
+      errors.push({ scope, message: "Chybí nebo je skrytá vložená mapa tábora (Google Mapy <iframe>)." });
     }
   } else if (pageDef.slug === "kontakt") {
     await page.waitForFunction(() => {
@@ -492,6 +668,7 @@ async function checkSinglePageViewport(browser, pageDef, viewport, allErrors, al
   const screenshotPath = path.join(SCREENSHOTS_DIR, screenshotName);
   const pageErrors = [];
   const pageWarnings = [];
+  const embedState = { rajceBlockedByWaf: false, rajceScriptOk: false };
 
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
@@ -502,6 +679,14 @@ async function checkSinglePageViewport(browser, pageDef, viewport, allErrors, al
   const page = await context.newPage();
 
   page.on("pageerror", (err) => {
+    const stack = String(err?.stack || "");
+    const urlsInStack = stack.match(/https?:\/\/[^\s)]+/g) || [];
+    const hasOnlyThirdPartyUrls =
+      urlsInStack.length > 0 && urlsInStack.every((u) => !isOwnResourceUrl(u));
+    if (hasOnlyThirdPartyUrls) {
+      console.log(`[Info] ${scope}: Ignorována JS chyba třetí strany: ${err.message}`);
+      return;
+    }
     pageErrors.push({ scope, message: `JS chyba: ${err.message}`, screenshotName });
   });
 
@@ -509,48 +694,54 @@ async function checkSinglePageViewport(browser, pageDef, viewport, allErrors, al
     if (msg.type() !== "error") return;
     const text = msg.text();
     const locUrl = msg.location()?.url || "";
-    const isKnownRajceCloudBlock =
-      (text.includes("ERR_CONNECTION_RESET") || text.includes("ERR_BLOCKED_BY_RESPONSE.NotSameOrigin")) &&
-      (locUrl.includes("rajce.") || text.includes("rajce."));
-    if (isKnownRajceCloudBlock) {
+    if (locUrl && !isOwnResourceUrl(locUrl)) {
+      console.log(`[Info] ${scope}: Ignorována konzole třetí strany (${locUrl}): ${text}`);
+      return;
+    }
+    if (!locUrl && text.startsWith("Failed to load resource:")) {
       console.log(`[Info] ${scope}: ${text}`);
       return;
     }
-    if (locUrl && isThirdPartyUrl(locUrl)) {
-      pageWarnings.push({ scope, message: `Konzole třetí strany (${locUrl}): ${text}`, screenshotName });
-    } else if (text.includes("rajce") || text.includes("calendar.google.com")) {
-      pageWarnings.push({ scope, message: `Konzole externího embedu: ${text}`, screenshotName });
-    } else {
-      pageErrors.push({ scope, message: `Console error: ${text}`, screenshotName });
-    }
+    pageErrors.push({ scope, message: `Console error: ${text}`, screenshotName });
   });
 
   page.on("requestfailed", (req) => {
     const url = req.url();
     const reason = req.failure()?.errorText || "neznámá chyba";
     if (reason === "net::ERR_ABORTED") return;
-    if (
-      (reason === "net::ERR_CONNECTION_RESET" || reason === "net::ERR_BLOCKED_BY_RESPONSE.NotSameOrigin") &&
-      url.includes("rajce.")
+    if (isOwnResourceUrl(url)) {
+      pageErrors.push({ scope, message: `Selhaný vlastní požadavek (${reason}): ${url}`, screenshotName });
+    } else if (
+      url.startsWith(RAJCE_EMBED_PREFIX) &&
+      (reason === "net::ERR_CONNECTION_RESET" || reason === "net::ERR_BLOCKED_BY_RESPONSE.NotSameOrigin")
     ) {
+      embedState.rajceBlockedByWaf = true;
       console.log(`[Info] ${scope}: Rajče z cloudového runneru blokovalo požadavek (${reason}): ${url}`);
-      return;
-    }
-    if (isThirdPartyUrl(url)) {
-      pageWarnings.push({ scope, message: `Nedostupný externí požadavek (${reason}): ${url}`, screenshotName });
+    } else if (isMainEmbedUrl(url)) {
+      pageWarnings.push({ scope, message: `Externí embed se nenačetl (${reason}): ${url}`, screenshotName });
     } else {
-      pageErrors.push({ scope, message: `Selhaný požadavek (${reason}): ${url}`, screenshotName });
+      console.log(`[Info] ${scope}: Ignorován požadavek třetí strany (${reason}): ${url}`);
     }
   });
 
   page.on("response", (res) => {
     const status = res.status();
-    if (status < 400) return;
     const url = res.url();
-    if (isThirdPartyUrl(url)) {
-      pageWarnings.push({ scope, message: `Externí služba vrátila HTTP ${status}: ${url}`, screenshotName });
-    } else {
+    if (url.startsWith(RAJCE_EMBED_PREFIX) && res.ok()) {
+      embedState.rajceScriptOk = true;
+    }
+    if (status < 400) return;
+    if (isOwnResourceUrl(url)) {
       pageErrors.push({ scope, message: `Vlastní zdroj vrátil HTTP ${status}: ${url}`, screenshotName });
+    } else if (isMainEmbedUrl(url)) {
+      if (url.startsWith(RAJCE_EMBED_PREFIX) && status === 403) {
+        embedState.rajceBlockedByWaf = true;
+        console.log(`[Info] ${scope}: Rajče z cloudového runneru vrátilo HTTP 403: ${url}`);
+      } else {
+        pageWarnings.push({ scope, message: `Externí embed vrátil HTTP ${status}: ${url}`, screenshotName });
+      }
+    } else {
+      console.log(`[Info] ${scope}: Ignorována odpověď třetí strany (HTTP ${status}): ${url}`);
     }
   });
 
@@ -568,7 +759,7 @@ async function checkSinglePageViewport(browser, pageDef, viewport, allErrors, al
     await page.waitForSelector(".site-header", { timeout: 10000 });
     await page.waitForSelector(".site-footer", { timeout: 10000 });
 
-    await runPageSpecificChecks(page, pageDef, scope, pageErrors);
+    await runPageSpecificChecks(page, pageDef, scope, pageErrors, pageWarnings, embedState);
     await scrollAndWarmLazyImages(page);
 
     const domCheck = await page.evaluate((isMobileViewport) => {
@@ -707,7 +898,7 @@ function formatTriggerLabel(trigger) {
   }
 }
 
-function buildEmailHtml({ heading, startedAt, techResults, matrixResults, errors, warnings }) {
+function buildEmailHtml({ heading, startedAt, techResults, embedResults = [], matrixResults, errors, warnings }) {
   const czTime = new Intl.DateTimeFormat("cs-CZ", {
     dateStyle: "medium",
     timeStyle: "short",
@@ -744,6 +935,22 @@ function buildEmailHtml({ heading, startedAt, techResults, matrixResults, errors
     .map((t) => `<li><strong>${escapeHtml(t.name)}:</strong> ${t.ok ? "✅ OK" : `❌ ${escapeHtml(t.detail)}`}</li>`)
     .join("");
 
+  const embedIcon = (status) => {
+    switch (status) {
+      case "ok":
+        return "✅";
+      case "warning":
+        return "⚠️";
+      case "info":
+        return "ℹ️";
+      default:
+        return "❌";
+    }
+  };
+  const embedsHtml = embedResults
+    .map((e) => `<li><strong>${escapeHtml(e.name)}:</strong> ${embedIcon(e.status)} ${escapeHtml(e.detail)}</li>`)
+    .join("");
+
   const runLinkHtml = GITHUB_RUN_URL
     ? `<p style="margin-top:16px;"><a href="${escapeHtml(GITHUB_RUN_URL)}" style="color:#2d5a3c;">Otevřít detail běhu a všechny screenshoty na GitHubu →</a></p>`
     : "";
@@ -772,6 +979,9 @@ function buildEmailHtml({ heading, startedAt, techResults, matrixResults, errors
 
       <h3 style="margin:18px 0 6px;">Technické soubory a 404</h3>
       <ul style="margin:.4rem 0 0 1.2rem;padding:0;font-size:14px;">${techHtml}</ul>
+
+      <h3 style="margin:18px 0 6px;">Externí embedy (Kalendář, Rajče, Mapa tábora)</h3>
+      <ul style="margin:.4rem 0 0 1.2rem;padding:0;font-size:14px;">${embedsHtml}</ul>
 
       ${runLinkHtml}
     </div>
@@ -849,6 +1059,7 @@ async function main() {
 
     console.log(`Spouštím kontrolu webu: ${SITE_URL}`);
     const techResults = await checkTechnicalFiles(errors);
+    const embedResults = await checkExternalEmbeds(warnings);
 
     const matrixResults = [];
     const browser = await chromium.launch({ headless: true });
@@ -886,7 +1097,7 @@ async function main() {
       const attachments = errors.length > 0 || warnings.length > 0
         ? await buildAttachments(errors, warnings)
         : [];
-      const html = buildEmailHtml({ heading, startedAt, techResults, matrixResults, errors, warnings });
+      const html = buildEmailHtml({ heading, startedAt, techResults, embedResults, matrixResults, errors, warnings });
       try {
         await sendResendEmail({
           recipients: config.recipients,
