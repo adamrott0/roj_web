@@ -5,6 +5,7 @@
 export const state = {
   currentUser: null,
   cachedEvents: [],
+  cachedNews: [],
   cachedLeaders: [],
   cachedAdmins: [],
   cachedLogs: [],

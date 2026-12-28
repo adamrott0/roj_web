@@ -485,6 +485,9 @@ body.modal-open {
 }
 .footer-links svg { width: 1.15em; height: 1.15em; flex-shrink: 0; }
 .footer-admin-bar {
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
   font-size: .82rem;
   color: #8fa096;
   text-align: left;
@@ -498,6 +501,18 @@ body.modal-open {
   opacity: .8;
 }
 .footer-admin-link:hover {
+  opacity: 1;
+  color: var(--white) !important;
+}
+.footer-admin-row--public {
+  color: var(--moss);
+}
+.footer-admin-row--public .footer-admin-link {
+  color: var(--moss) !important;
+  opacity: .92;
+}
+.footer-admin-row--public .footer-admin-link:hover,
+.footer-admin-row--public .footer-admin-link:focus-visible {
   opacity: 1;
   color: var(--white) !important;
 }

@@ -45,6 +45,9 @@
           <button type="button" class="admin-tab is-active" id="tab-btn-akce" data-tab="akce" role="tab" aria-selected="true" aria-controls="view-akce">
             Akce <span id="count-akce" class="admin-tab-count">0</span>
           </button>
+          <button type="button" class="admin-tab" id="tab-btn-aktuality" data-tab="aktuality" role="tab" aria-selected="false" aria-controls="view-aktuality">
+            Aktuality <span id="count-aktuality" class="admin-tab-count">0</span>
+          </button>
           <button type="button" class="admin-tab" id="tab-btn-vedeni" data-tab="vedeni" role="tab" aria-selected="false" aria-controls="view-vedeni">
             Vedení <span id="count-vedeni" class="admin-tab-count">0</span>
           </button>
@@ -100,6 +103,36 @@
           </div>
           <div class="admin-card admin-card--table">
             <div id="events-list" class="meta" style="padding: .5rem 1rem;">Načítám akce…</div>
+          </div>
+        </section>
+
+        <!-- Záložka: Aktuality -->
+        <section id="view-aktuality" role="tabpanel" aria-labelledby="tab-btn-aktuality" hidden>
+          <div class="admin-section-header">
+            <h2 class="admin-section-title">Seznam aktualit</h2>
+            <button type="button" class="btn" id="open-news-modal-btn">+ Přidat aktualitu</button>
+          </div>
+          <div class="admin-filters" aria-label="Filtrování aktualit">
+            <div class="admin-filter-segmented" role="group" aria-label="Filtrování podle stavu">
+              <button type="button" class="admin-filter-pill" data-news-period="active" aria-pressed="false">Aktivní</button>
+              <button type="button" class="admin-filter-pill" data-news-period="archived" aria-pressed="false">V archivu</button>
+            </div>
+            <div class="admin-filter-segmented" role="group" aria-label="Filtrování podle viditelnosti">
+              <button type="button" class="admin-filter-pill" data-news-visibility="visible" aria-pressed="false">Viditelné</button>
+              <button type="button" class="admin-filter-pill" data-news-visibility="hidden" aria-pressed="false">Skryté</button>
+            </div>
+            <div class="admin-filter-segmented" role="group" aria-label="Filtrování podle důležitosti">
+              <button type="button" class="admin-filter-pill" data-news-importance="important" aria-pressed="false">Důležité</button>
+              <button type="button" class="admin-filter-pill" data-news-importance="normal" aria-pressed="false">Normální</button>
+            </div>
+            <input type="search" id="filter-news-search" class="admin-filter-input" placeholder="Hledat nadpis, text, odkaz…" aria-label="Hledat aktualitu podle nadpisu, textu nebo odkazu">
+            <div class="admin-filter-meta">
+              <span id="filter-news-summary" class="admin-filter-summary" hidden></span>
+              <button type="button" id="filter-news-reset" class="admin-filter-reset" hidden>Zrušit filtry</button>
+            </div>
+          </div>
+          <div class="admin-card admin-card--table">
+            <div id="news-list" class="meta" style="padding: .5rem 1rem;">Načítám aktuality…</div>
           </div>
         </section>
 
@@ -243,6 +276,7 @@
             <select id="filter-log-section" class="admin-filter-select" aria-label="Filtrovat podle sekce">
               <option value="all">Všechny sekce</option>
               <option value="akce">Akce</option>
+              <option value="aktuality">Aktuality</option>
               <option value="vedeni">Vedení</option>
               <option value="admin">Správci</option>
               <option value="oznameni">Oznámení</option>
@@ -329,6 +363,57 @@
           <button id="event-submit-btn" class="btn" type="submit">Uložit akci</button>
           <button id="event-cancel-btn" class="btn secondary" type="button">Zrušit</button>
           <span id="event-form-status" class="status"></span>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modální okno: Formulář aktuality -->
+  <div id="news-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="news-modal-title">
+    <div class="modal-form-card">
+      <div class="modal-form-header">
+        <h2 id="news-modal-title">Přidat aktualitu</h2>
+        <button type="button" class="modal__close-btn" id="close-news-modal-btn" aria-label="Zavřít formulář">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <form id="news-form" class="admin-form">
+        <div class="admin-form-grid">
+          <label class="admin-form-field--full">Nadpis *
+            <input id="news-title" type="text" required maxlength="300">
+          </label>
+          <label class="admin-form-field--full">Text aktuality *
+            <textarea id="news-body" rows="5" required maxlength="10000"></textarea>
+          </label>
+          <label class="admin-form-field--full">Zobrazovat na úvodu do (volitelné)
+            <input id="news-expires-at" type="date">
+          </label>
+          <label>Text odkazu (volitelné)
+            <input id="news-link-text" type="text" maxlength="200">
+          </label>
+          <label>URL odkazu (volitelné)
+            <input id="news-link-url" type="url" maxlength="2000">
+          </label>
+        </div>
+
+        <div style="margin-top:1rem;">
+          <label class="checkbox-label">
+            <input id="news-important" type="checkbox"> Důležitá aktualita
+          </label>
+          <div class="meta" style="margin-top:.2rem;">Bude barevně odlišená a zobrazí se výš v seznamu.</div>
+        </div>
+
+        <div style="margin-top:.75rem;">
+          <label class="checkbox-label">
+            <input id="news-hide" type="checkbox"> Skrýt aktualitu na webu
+          </label>
+          <div class="meta" style="margin-top:.2rem;">Skrytá aktualita se nezobrazí na veřejném webu, ale zůstane viditelná v administraci.</div>
+        </div>
+
+        <div class="admin-actions">
+          <button id="news-submit-btn" class="btn" type="submit">Uložit aktualitu</button>
+          <button id="news-cancel-btn" class="btn secondary" type="button">Zrušit</button>
+          <span id="news-form-status" class="status"></span>
         </div>
       </form>
     </div>
@@ -485,6 +570,10 @@
         <label class="checkbox-label">
           <input type="checkbox" id="clear-test-akce" checked>
           <span>Akce (<code>test_akce</code>) <span id="clear-test-akce-count" class="meta"></span></span>
+        </label>
+        <label class="checkbox-label">
+          <input type="checkbox" id="clear-test-aktuality" checked>
+          <span>Aktuality (<code>test_aktuality</code>) <span id="clear-test-aktuality-count" class="meta"></span></span>
         </label>
         <label class="checkbox-label">
           <input type="checkbox" id="clear-test-vedeni" checked>

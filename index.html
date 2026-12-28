@@ -13,6 +13,7 @@
   <script>try{if(sessionStorage.getItem("roj_night_mode")==="1")document.documentElement.classList.add("night-mode-preload");}catch{}</script>
   <link rel="stylesheet" href="assets/css/base.css">
   <link rel="stylesheet" href="assets/css/public.css">
+  <link rel="stylesheet" href="assets/css/aktuality.css">
 
   <!-- Open Graph & Twitter -->
   <meta property="og:type" content="website">
@@ -70,6 +71,11 @@
       <h2 id="next-event-title" data-next-event>Načítám další akci…</h2>
     </div>
     <a class="next-event__link" href="akce/">Všechny akce <span aria-hidden="true">→</span></a>
+  </div>
+</section><section class="content-section news-home-section" aria-labelledby="news-home-title">
+  <h2 id="news-home-title">Aktuality</h2>
+  <div data-news-home>
+    <p class="meta">Načítám aktuality…</p>
   </div>
 </section><section class="content-section about-section" aria-labelledby="about-title">
   <h2 id="about-title">O nás</h2>
@@ -147,5 +153,6 @@
   <div data-component="footer"></div>
   <script type="module" src="assets/js/komponenty.js"></script>
   <script type="module" src="assets/js/akce.js"></script>
+  <script type="module" src="assets/js/aktuality.js"></script>
 </body>
 </html>
